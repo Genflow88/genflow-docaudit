@@ -8,6 +8,7 @@ import logging
 import platform
 import re
 import threading
+import time
 import uuid
 import warnings
 from collections.abc import Callable, Iterable, Sequence
@@ -62,6 +63,7 @@ from genflow_docaudit.models import (
     BatchAuditReport,
     BatchAuditSummary,
     CapturedWarning,
+    ConfigSnapshot,
     DocumentAuditResult,
     DocumentDiagnostics,
     EnvironmentMetadata,
@@ -413,6 +415,44 @@ def build_default_converter(config: AuditConfig) -> tuple[DocumentConverter, str
     return converter, resolved_backend_name
 
 
+def build_config_snapshot(
+    config: AuditConfig,
+    *,
+    resolved_backend: str,
+) -> ConfigSnapshot:
+    """Build a non-secret, path-safe snapshot of effective audit configuration."""
+    disc = config.discovery
+    eng = config.engine
+    pol = config.policy
+    return ConfigSnapshot(
+        max_file_size_bytes=disc.max_file_size_bytes,
+        recursive=disc.recursive,
+        allowed_formats=(
+            [fmt.value for fmt in disc.allowed_formats]
+            if disc.allowed_formats is not None
+            else None
+        ),
+        reject_symlinks_outside_root=disc.reject_symlinks_outside_root,
+        pdf_pipeline=eng.pdf_pipeline,
+        pdf_backend=resolved_backend,
+        max_num_pages=eng.max_num_pages,
+        document_timeout_seconds=eng.document_timeout_seconds,
+        do_ocr=eng.do_ocr,
+        do_table_structure=eng.do_table_structure,
+        artifacts_path_configured=eng.artifacts_path is not None,
+        capture_timings=eng.capture_timings,
+        capture_warnings=eng.capture_warnings,
+        include_absolute_paths=eng.include_absolute_paths,
+        include_extracted_text=eng.include_extracted_text,
+        near_empty_text_char_threshold=pol.near_empty_text_char_threshold,
+        min_mean_grade=pol.min_mean_grade,
+        min_low_grade=pol.min_low_grade,
+        review_on_warnings=pol.review_on_warnings,
+        max_pages_for_review=pol.max_pages_for_review,
+        min_chars_per_page_warning=pol.min_chars_per_page_warning,
+    )
+
+
 class AuditEngine:
     """Shared local-first audit engine powering CLI, HTML reports, and dashboard."""
 
@@ -431,6 +471,7 @@ class AuditEngine:
         *,
         allowed_roots: Sequence[Path] | None = None,
         run_id: str | None = None,
+        progress_callback: Callable[[int, int, str], None] | None = None,
     ) -> BatchAuditReport:
         """Discover, convert, measure, and evaluate a batch of local documents."""
         started_at = datetime.now(timezone.utc)
@@ -459,8 +500,11 @@ class AuditEngine:
             else nullcontext()
         )
 
+        total_items = len(discovery.accepted)
         with timing_ctx:
-            for item in discovery.accepted:
+            for index, item in enumerate(discovery.accepted, start=1):
+                if progress_callback is not None:
+                    progress_callback(index, total_items, item.safe_path)
                 doc_result = self._process_single_item(
                     converter=converter,
                     item=item,
@@ -517,6 +561,9 @@ class AuditEngine:
             started_at=started_at,
             completed_at=completed_at,
             environment=environment,
+            config_snapshot=build_config_snapshot(
+                self.config, resolved_backend=resolved_backend
+            ),
             summary=summary,
             rejected_inputs=rejected_records,
             documents=documents,
@@ -534,6 +581,7 @@ class AuditEngine:
             str(item.resolved_path) if eng.include_absolute_paths else item.safe_path
         )
         concurrent = settings.perf.doc_batch_concurrency > 1
+        start_mono = time.monotonic()
 
         with _ScopedWarningCapture(
             enabled=eng.capture_warnings, concurrent=concurrent
@@ -547,6 +595,7 @@ class AuditEngine:
                 )
                 conv_results = list(results_iter)
             except Exception as exc:
+                duration_seconds = round(max(0.0, time.monotonic() - start_mono), 6)
                 captured_warnings = warn_scope.collect(
                     raw_path=item.resolved_path,
                     safe_path=safe_path,
@@ -559,8 +608,10 @@ class AuditEngine:
                     captured_warnings=captured_warnings,
                     attribution_note=warn_scope.attribution_note,
                     docling_version=docling_version,
+                    duration_seconds=duration_seconds,
                 )
 
+        duration_seconds = round(max(0.0, time.monotonic() - start_mono), 6)
         captured_warnings = warn_scope.collect(
             raw_path=item.resolved_path,
             safe_path=safe_path,
@@ -574,6 +625,7 @@ class AuditEngine:
                 captured_warnings=captured_warnings,
                 attribution_note=warn_scope.attribution_note,
                 docling_version=docling_version,
+                duration_seconds=duration_seconds,
             )
 
         conv_res = conv_results[0]
@@ -584,6 +636,7 @@ class AuditEngine:
             captured_warnings=captured_warnings,
             attribution_note=warn_scope.attribution_note,
             docling_version=docling_version,
+            duration_seconds=duration_seconds,
         )
 
     def _build_result_from_conversion(
@@ -595,6 +648,7 @@ class AuditEngine:
         captured_warnings: list[CapturedWarning],
         attribution_note: str | None,
         docling_version: str,
+        duration_seconds: float | None = None,
     ) -> DocumentAuditResult:
         eng = self.config.engine
         raw_format = getattr(conv_res.input, "format", None)
@@ -645,6 +699,7 @@ class AuditEngine:
         metrics, exported_text = extract_metrics(
             conv_res,
             input_format=raw_format or item.detected_format,
+            duration_seconds=duration_seconds,
         )
         policy = evaluate_policy(diagnostics, metrics, self.config.policy)
 
@@ -665,6 +720,7 @@ class AuditEngine:
         captured_warnings: list[CapturedWarning],
         attribution_note: str | None,
         docling_version: str,
+        duration_seconds: float | None = None,
     ) -> DocumentAuditResult:
         eng = self.config.engine
         sanitized_err = SanitizedError(
@@ -707,6 +763,7 @@ class AuditEngine:
             confidence=extract_confidence(None),
             timings_available=False,
             timings={},
+            duration_seconds=duration_seconds,
         )
         policy = evaluate_policy(diagnostics, metrics, self.config.policy)
         return DocumentAuditResult(
@@ -725,6 +782,7 @@ class AuditEngine:
         captured_warnings: list[CapturedWarning],
         attribution_note: str | None,
         docling_version: str,
+        duration_seconds: float | None = None,
     ) -> DocumentAuditResult:
         return self._build_exception_result(
             item=item,
@@ -733,4 +791,5 @@ class AuditEngine:
             captured_warnings=captured_warnings,
             attribution_note=attribution_note,
             docling_version=docling_version,
+            duration_seconds=duration_seconds,
         )

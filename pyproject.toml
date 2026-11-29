@@ -63,6 +63,9 @@ dev = [
   "mypy>=1.11.0",
 ]
 
+[project.scripts]
+genflow-docaudit = "genflow_docaudit.cli:main"
+
 [project.urls]
 homepage = "https://github.com/genflow-consulting/genflow-docaudit"
 repository = "https://github.com/genflow-consulting/genflow-docaudit"
@@ -81,6 +84,9 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/genflow_docaudit/reports/html/*.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.10"

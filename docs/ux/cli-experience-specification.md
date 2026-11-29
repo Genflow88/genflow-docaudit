@@ -1,7 +1,7 @@
 # CLI Experience Specification
 
-**Module Boundary (Future):** `src/genflow_docaudit/cli/`  
-**Scope:** Terminal UX & contract specification only — CLI commands not implemented in Stage 3.
+**Module Boundary (Stage 4 Implemented):** `src/genflow_docaudit/cli/`  
+**Scope:** Terminal UX & contract specification (`audit` and `report` implemented in Stage 4; `dashboard` deferred to Stage 5).
 
 ---
 
@@ -74,13 +74,15 @@ Outputs written:
 
 ---
 
-## 5. Exit-Code Semantics
+## 5. Exit-Code Semantics (Finalized Stage 4)
 
 Deterministic exit codes aligned with CI automation:
 
-| Exit Code | Meaning | Trigger Condition (Default `--fail-on fail`) |
-| :--- | :--- | :--- |
-| **`0`** | Clean / Acceptable | No `FAIL` documents (or `--fail-on never` and audit completed). |
-| **`1`** | Audit Failure Gate Triggered | `summary.fail_count > 0` (or `rejected_count > 0` when strict discovery gating enabled); with `--fail-on review`, also exits `1` when `summary.review_count > 0`. |
-| **`2`** | Usage, Configuration, or Fatal I/O Error | Invalid CLI arguments, unreadable output directory, or missing input paths where no valid audit could run. |
-| **`3`** | Review Gate Triggered (Optional Distinction) | Reserved option if CI pipelines wish to distinguish `--fail-on review` warning exit (`3`) from hard `FAIL` (`1`) — exact choice between `1` vs `3` documented in Stage 4 CLI implementation. |
+| Code | Meaning |
+|---|---|
+| `0` | Audit or report completed without a quality-gate failure |
+| `1` | Quality gate triggered (`FAIL` always; `REVIEW` when `--fail-on-review` is supplied; `NOT_ASSESSED` alone does not trigger `1`) |
+| `2` | Invalid command, configuration, schema version, or invocation (including refused overwrite) |
+| `3` | Unexpected operational or internal error |
+
+Reports are always written before returning exit code `1`. Exit code `3` is reserved strictly for unexpected operational or internal errors and never used to distinguish `REVIEW`.

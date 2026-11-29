@@ -9,7 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-AUDIT_SCHEMA_VERSION = "1.0.0"
+AUDIT_SCHEMA_VERSION = "1.1.0"
+SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.0.0", "1.1.0"})
 PRODUCT_NAME = "genflow-docaudit"
 PRODUCT_ATTRIBUTION = "Genflow DocAudit — powered by Docling"
 
@@ -131,6 +132,7 @@ class DocumentMetrics(BaseModel):
     confidence: ConfidenceSummary
     timings_available: bool
     timings: dict[str, TimingStage] = Field(default_factory=dict)
+    duration_seconds: float | None = None
 
 
 class DocumentDiagnostics(BaseModel):
@@ -166,6 +168,38 @@ class RejectedInputRecord(BaseModel):
     source_name: str
     reason_code: str
     reason: str
+    duration_seconds: float | None = None
+
+
+class ConfigSnapshot(BaseModel):
+    """Non-secret, path-safe snapshot of effective audit configuration (v1.1.0+)."""
+
+    # Discovery limits and rules
+    max_file_size_bytes: int
+    recursive: bool
+    allowed_formats: list[str] | None = None
+    reject_symlinks_outside_root: bool
+
+    # Engine processing limits and audit behavior
+    pdf_pipeline: str
+    pdf_backend: str
+    max_num_pages: int
+    document_timeout_seconds: float | None = None
+    do_ocr: bool
+    do_table_structure: bool
+    artifacts_path_configured: bool
+    capture_timings: bool
+    capture_warnings: bool
+    include_absolute_paths: bool
+    include_extracted_text: bool
+
+    # Policy thresholds and confidence requirements
+    near_empty_text_char_threshold: int
+    min_mean_grade: str
+    min_low_grade: str
+    review_on_warnings: bool
+    max_pages_for_review: int | None = None
+    min_chars_per_page_warning: float | None = None
 
 
 class EnvironmentMetadata(BaseModel):
@@ -206,6 +240,7 @@ class BatchAuditReport(BaseModel):
     started_at: datetime
     completed_at: datetime
     environment: EnvironmentMetadata
+    config_snapshot: ConfigSnapshot | None = None
     summary: BatchAuditSummary
     rejected_inputs: list[RejectedInputRecord] = Field(default_factory=list)
     documents: list[DocumentAuditResult] = Field(default_factory=list)

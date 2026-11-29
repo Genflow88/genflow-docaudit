@@ -2,7 +2,7 @@
 
 **Genflow DocAudit — powered by Docling**
 
-A local-first Python document quality diagnostics and audit engine developed by **Genflow Consulting** for RAG, LLM, and AI document ingestion workflows.
+A local-first Python CLI, static HTML reporter, and document quality audit engine developed by **Genflow Consulting** for RAG, LLM, and AI document ingestion workflows.
 
 > **Independent Product Notice:** Genflow DocAudit is an independent product built by Genflow Consulting. It wraps upstream [Docling](https://github.com/docling-project/docling) (`>=2.154.0,<3.0.0`) as a runtime dependency and is **not** a fork of Docling, nor is it authored or endorsed by the Docling contributors.
 
@@ -10,74 +10,131 @@ A local-first Python document quality diagnostics and audit engine developed by 
 
 ## Overview
 
-Document ingestion pipelines for RAG and AI often fail silently: scanned PDFs yield zero text, partial page timeouts go unnoticed, or declarative documents (DOCX, CSV, HTML) lack confidence scores altogether.
+Genflow DocAudit transforms local document ingestion batches into:
 
-Genflow DocAudit transforms local document conversion runs into:
+1. **`audit.json`** — Versioned (`schema_version: "1.1.0"`, backward-compatible with `"1.0.0"`), strict RFC 8259 JSON bundle (`allow_nan=False`) containing diagnostics, structural metrics, confidence summaries, effective configuration snapshot (`config_snapshot`), and per-document monotonic duration (`duration_seconds`).
+2. **`report.html`** — Self-contained, offline, printable, WCAG 2.2 AA-aligned static HTML audit report with zero external CDN or script dependencies.
+3. **`review-queue.csv`** — Deterministic, formula-injection-protected UTF-8 CSV triage queue listing `FAIL`, `REVIEW`, and `NOT_ASSESSED` documents (`PASS` excluded).
 
-- **Typed, versioned audit diagnostics (`schema_version: 1.0.0`)** serialized to strict RFC 8259 JSON (no `NaN` or `Infinity`).
-- **Deterministic quality states** (`PASS`, `REVIEW`, `FAIL`, `NOT_ASSESSED`) with strict precedence (`FAIL > REVIEW > NOT_ASSESSED > PASS`) and explicit machine-readable reason codes.
-- **Privacy-preserving reports** that exclude document body text and absolute host paths by default.
+The local interactive web dashboard is deferred to **Stage 5** and is **not** implemented yet.
 
-## Relationship to Docling
+---
 
-- **Upstream dependency**: Uses Docling's `DocumentConverter.convert_all(..., raises_on_error=False)` public SDK API, `ConversionResult`, `ConfidenceReport`, and `DoclingDocument`.
-- **No upstream modifications**: Genflow DocAudit does not copy, vendor, or modify Docling source code.
-- **No bundled weights**: ML model weights are never bundled in this repository or package. Air-gapped deployments can supply pre-downloaded models via `EngineConfig(artifacts_path=...)`.
+## Supported Python Versions & Dependencies
 
-## Local-First Architecture
+* **Python**: `>=3.10,<4.0` (tested on Python `3.12.16`).
+* **Base installation** (`pip install -e .`): Installs `docling-slim[convert-core,format-pdf-pypdfium2,format-office,format-web]>=2.154.0,<3.0.0`, `pydantic`, and `pydantic-settings`. Supports DOCX, XLSX, PPTX, HTML, Markdown, CSV, and model-free `NativePdfPipeline` (`pypdfium2`) without pulling multi-GB ML wheels.
+* **Optional extras**:
+  * `.[standard]` — Full upstream `docling` meta-package (`StandardPdfPipeline`, RapidOCR, `docling-parse`).
+  * `.[pdf-ml]` — `docling-slim[models-local,feat-ocr-rapidocr]` using `pypdfium2`.
+  * `.[all-formats]` — Additional declarative formats (ODT/ODS/ODP, LaTeX, email, iWork).
+  * `.[dev]` — `pytest`, `pytest-cov`, `ruff`, `mypy`.
 
-All discovery, hashing, conversion, metrics extraction, and policy evaluation run locally on the host machine:
+No ML model weights are bundled. For air-gapped environments, pre-download models using `docling-tools models download` and pass `--artifacts-path`.
 
-- **Safe Discovery (`discovery.py`)**: Rejects remote URLs/URI schemes, rejects generic ZIP/archive files, enforces pre-conversion `max_file_size_bytes`, verifies symlink containment within permitted input roots, and computes incremental SHA-256 digests.
-- **Isolated Conversion (`engine.py`)**: Disables remote fetching (`enable_remote_services=False`, `enable_remote_fetch=False`, `allow_external_plugins=False`), captures scoped per-document warnings and Docling timings without permanently mutating global settings, and isolates per-document failures.
-- **Normalized Metrics (`metrics.py`)**: Distinguishes paginated (`PDF`, `IMAGE`, `METS_GBS`) from unpaginated declarative formats (`DOCX`, `CSV`, `HTML`, `MD`), counts both `texts` and `tables`/`pictures` plus `export_to_text()`, and converts `NaN`/unimplemented scores (such as `table_score`) to `None`.
-- **Deterministic Policy (`policy.py`)**: Evaluates `FAIL > REVIEW > NOT_ASSESSED > PASS`. Missing or unspecified confidence **never** produces `PASS` and never causes an automatic `FAIL` on its own.
+---
 
-## Current Capabilities & Stage 2 Scope
-
-**Implemented in Stage 2 (Core Engine Foundation):**
-- Safe local input discovery (`discover_inputs`)
-- Core local conversion & audit engine (`AuditEngine`)
-- Structural & confidence metrics extraction (`extract_metrics`, `extract_confidence`)
-- Deterministic policy classifier (`evaluate_policy`)
-- Versioned Pydantic v2 audit models (`BatchAuditReport`, `DocumentAuditResult`)
-- Isolated test suite covering discovery, engine, metrics, policy, and security
-
-**Planned for Future Stages (Not Yet Implemented):**
-- Full CLI experience (`genflow_docaudit.cli`)
-- Static HTML audit report generator (`genflow_docaudit.reports.html`)
-- Local interactive review dashboard (`genflow_docaudit.dashboard`)
-
-## Current Limitations
-
-- **Python requirement**: Requires Python `>=3.10,<4.0` (matching Docling `2.154.0`).
-- **Confidence availability**: Docling `2.154.0` populates confidence scores only in `StandardPdfPipeline`. Declarative formats (`DOCX`, `CSV`, `HTML`, `MD`, etc.) and `NativePdfPipeline` return `UNSPECIFIED` confidence and therefore evaluate to `NOT_ASSESSED` (or `REVIEW`/`FAIL` if empty/errored).
-- **`table_score` unimplemented**: Upstream Docling leaves `table_score` as `NaN`; Genflow DocAudit normalizes it to `None`.
-- **Standard ML PDF pipeline extra**: Base installation uses `docling-slim` with `pypdfium2`, Office, and Web extras so lightweight environments install cleanly without multi-GB ML wheels or C++ source builds on platforms lacking `docling-parse` wheels (e.g., macOS `x86_64`). Full `StandardPdfPipeline` ML inference requires installing `[pdf-ml]` or `[standard]`.
-- **Concurrent warning attribution**: Document-level warning capture requires single-threaded conversion (`doc_batch_concurrency == 1`); if concurrent batch execution is enabled, attribution is explicitly marked unavailable.
-
-## Installation & Development Setup
+## Installation & Quick Start
 
 ```bash
-# 1. Create an isolated Python >=3.10 virtual environment
 python3.12 -m venv .venv
 source .venv/bin/activate
-
-# 2. Install lightweight local-first engine + dev tools
 pip install -e ".[dev]"
 
-# Optional: install full Docling ML PDF stack (StandardPdfPipeline + RapidOCR + docling-parse)
-# pip install -e ".[standard,dev]"
+# Run a local audit (writes audit.json, report.html, review-queue.csv into ./audit-output)
+genflow-docaudit audit ./documents --pdf-pipeline native --pdf-backend pypdfium2
 
-# 3. Run test suite and checks
-pytest
-ruff check src tests
-mypy src
+# Or invoke via Python module
+python -m genflow_docaudit --version
 ```
 
-See [examples/basic_audit.py](examples/basic_audit.py) for programmatic usage of `AuditEngine`.
+---
+
+## CLI Usage Examples
+
+### `audit` — Discover, Convert & Generate Artifacts
+
+```bash
+# Audit a folder using default StandardPdfPipeline (requires [standard] or [pdf-ml])
+genflow-docaudit audit ./corpus --output-dir ./audit-output
+
+# Audit using model-free NativePdfPipeline + pypdfium2 and fail CI on REVIEW too
+genflow-docaudit audit ./corpus \
+  --pdf-pipeline native \
+  --pdf-backend pypdfium2 \
+  --fail-on-review \
+  --output-dir ./audit-output \
+  --overwrite
+
+# CI machine-readable JSON on stdout (progress/logs stay on stderr)
+genflow-docaudit audit ./corpus --pdf-pipeline native --stdout-json --quiet > audit.json
+```
+
+### `report` — Re-render HTML / CSV Without Reconverting
+
+```bash
+# Generate report.html and review-queue.csv from an existing v1.0.0 or v1.1.0 audit.json
+genflow-docaudit report ./audit-output/audit.json --output-dir ./shared-reports --overwrite
+```
+
+### Overwrite Policy
+Existing output files are **never** silently overwritten:
+* Interactive TTY sessions prompt before overwriting unless `--overwrite` is supplied.
+* Non-interactive / CI runs refuse to overwrite and exit with code `2` unless `--overwrite` is supplied.
+* When `--stdout-json` is passed without `--output-dir` or `--output-format`, JSON is written only to `stdout` without creating files on disk.
+
+---
+
+## Output Artifacts
+
+Default directory (`./audit-output`):
+
+* **`audit.json`**: Strict RFC 8259 JSON `BatchAuditReport` (`schema_version = "1.1.0"`).
+* **`report.html`**: Self-contained offline HTML report (inline CSS using `--gf-*` tokens, native `<details>` diagnostics, responsive mobile/print layout, strict HTML escaping).
+* **`review-queue.csv`**: UTF-8 RFC 4180 CSV (`FAIL`, `REVIEW`, `NOT_ASSESSED` sorted by severity then `safe_relative_path`; `PASS` excluded). Untrusted strings starting with `=`, `+`, `-`, `@`, `\t`, or `\r` (including after leading spaces) are prefixed with `'` to prevent spreadsheet formula injection without altering `audit.json`.
+
+---
+
+## Exit Code Semantics
+
+| Code | Meaning |
+|---|---|
+| **`0`** | Audit or report completed without a quality-gate failure |
+| **`1`** | Quality gate triggered (`FAIL` always; `REVIEW` when `--fail-on-review` is supplied; `NOT_ASSESSED` alone does not trigger `1`) |
+| **`2`** | Invalid command, configuration, schema version, missing input path, or refused overwrite |
+| **`3`** | Unexpected operational or internal error |
+
+Reports are always written before returning exit code `1`.
+
+---
+
+## Quality-State Semantics (`FAIL > REVIEW > NOT_ASSESSED > PASS`)
+
+* **`FAIL`**: Conversion status is `failure`, `skipped`, `pending`, or `started`, or an unhandled runtime error occurred.
+* **`REVIEW`**: `partial_success`, recorded errors, empty/near-empty output, low confidence grades (when available), captured warnings, or structural anomalies.
+* **`NOT_ASSESSED`**: Conversion succeeded with nonempty output, **but confidence scoring is unavailable or unspecified**. Never treated as `PASS`.
+* **`PASS`**: Conversion succeeded with nonempty output, zero errors/warnings, and assessed confidence satisfied configured thresholds. Indicates no configured heuristic triggered — **not** a guarantee of source fidelity or accuracy.
+
+---
+
+## Local-First Privacy & Security
+
+* **Local-only**: Remote URLs and URI schemes (`http://`, `https://`, `s3://`, etc.) are rejected during discovery; Docling remote services, external plugins, and remote resource fetching are disabled.
+* **Safe inputs**: Rejects generic ZIP/archive files, enforces pre-conversion `max_file_size_bytes`, and blocks symlinks escaping permitted input roots.
+* **No text or host-path leakage by default**: Extracted body text (`extracted_text`) is `None` by default and omitted from HTML/CSV; absolute host directory prefixes are stripped from `source_path` and sanitized in errors/warnings.
+
+---
+
+## Known Limitations
+
+* **Live `StandardPdfPipeline` confidence**: Not executed in the lightweight test environment (requires `genflow-docaudit[standard]` / `[pdf-ml]` and downloaded HuggingFace weights); tested via realistic `ConversionResult` / `ConfidenceReport` fixtures.
+* **Confidence coverage**: Docling `2.154.0` computes confidence only in `StandardPdfPipeline`, and `table_score` is unimplemented (`NaN` normalized to `None`).
+* **`docling-parse` on macOS `x86_64`**: `docling-parse==7.28.0` lacks prebuilt macOS `x86_64` wheels; use `--pdf-backend pypdfium2` on platforms without `docling-parse` wheels.
+* **Dashboard**: Deferred to Stage 5; no `dashboard` CLI command exists in Stage 4.
+
+---
 
 ## Licensing and Attribution
 
-- Genflow DocAudit is licensed under the **MIT License** ([LICENSE](LICENSE)).
-- Upstream Docling notices and third-party dependency attributions are preserved in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+* Genflow DocAudit is licensed under the **MIT License** ([LICENSE](LICENSE)).
+* Upstream Docling (`https://github.com/docling-project/docling`, MIT License) and third-party notices are preserved in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

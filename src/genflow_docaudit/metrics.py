@@ -142,6 +142,7 @@ def extract_metrics(
     conv_res: ConversionResult,
     *,
     input_format: InputFormat | None = None,
+    duration_seconds: float | None = None,
 ) -> tuple[DocumentMetrics, str]:
     """Extract structural, confidence, and timing metrics from a ConversionResult.
 
@@ -217,5 +218,6 @@ def extract_metrics(
         confidence=confidence,
         timings_available=bool(timings),
         timings=timings,
+        duration_seconds=duration_seconds,
     )
     return metrics, exported_text

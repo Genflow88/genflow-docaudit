@@ -95,7 +95,14 @@ def test_integration_batch_conversion_and_failure_isolation(tmp_path: Path) -> N
     # Global Docling settings must be restored on exit
     assert settings.debug.profile_pipeline_timings == initial_profiling
 
-    assert report.schema_version == "1.0.0"
+    assert report.schema_version == "1.1.0"
+    assert report.config_snapshot is not None
+    assert report.config_snapshot.pdf_pipeline == "native"
+    assert report.config_snapshot.artifacts_path_configured is False
+    assert all(
+        d.metrics.duration_seconds is not None and d.metrics.duration_seconds >= 0.0
+        for d in report.documents
+    )
     assert report.summary.input_count == 6
     assert report.summary.processed_count == 6
     assert report.summary.fail_count == 1  # e_corrupt.pdf

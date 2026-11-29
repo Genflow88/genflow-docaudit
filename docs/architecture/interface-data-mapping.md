@@ -1,6 +1,6 @@
 # Interface Data Mapping & Schema Contract Review
 
-**Target Contract:** `BatchAuditReport` (`schema_version = "1.0.0"`) defined in [src/genflow_docaudit/models.py](../../src/genflow_docaudit/models.py)  
+**Target Contract:** `BatchAuditReport` (`schema_version = "1.1.0"`, backward-compatible with `"1.0.0"`) defined in [src/genflow_docaudit/models.py](../../src/genflow_docaudit/models.py)  
 **Rule:** All CLI, Static HTML Report, and Local Dashboard views must bind directly to `BatchAuditReport` and never recompute `QualityState` (`PASS`, `REVIEW`, `FAIL`, `NOT_ASSESSED`) or structural metrics independently.
 
 ---
@@ -22,18 +22,16 @@
 
 ---
 
-## 2. Identified Schema Gaps in `v1.0.0` (Proposed for Stage 4 Approval)
+## 2. Stage 4 Schema (`v1.1.0`) Implementation & Remaining Deferred Gaps
 
-No fields were silently added to `models.py` during Stage 3. Inspecting `v1.0.0` against the HTML report, dashboard, and CLI UX specifications identified four small, well-justified gaps:
+In Stage 4, **GAP-1** (`config_snapshot`) and **GAP-4** (`duration_seconds`) were implemented as additive nullable fields on `BatchAuditReport` (`schema_version = "1.1.0"`), while preserving full read compatibility for `"1.0.0"` reports via `load_audit_report()`.
 
-| Gap ID | Missing Data | Affected Components | Why Needed | Minimal Proposed Schema Extension (`v1.1.0` candidate) |
-| :--- | :--- | :--- | :--- | :--- |
-| **GAP-1** | **Active `PolicyConfig` & `DiscoveryConfig` snapshot** | HTML Metadata, Dashboard Info Drawer, Compliance Review | Operators viewing an audit report later cannot see which thresholds (`min_mean_grade`, `min_low_grade`, `near_empty_text_char_threshold`, `max_file_size_bytes`) produced `REVIEW`/`PASS` verdicts. | Add `policy_config: dict[str, Any]` (or typed snapshot) and `max_file_size_bytes: int` to `EnvironmentMetadata` or `BatchAuditReport`. |
-| **GAP-2** | **Per-page confidence breakdown** | HTML Diagnostic Details, Dashboard Inspector | On multi-page PDFs flagged `LOW_CONFIDENCE_LOW_GRADE`, QA/ops users need to know *which page(s)* had `POOR` OCR/layout/parse scores without re-running Docling. | Add optional `page_scores: list[PageConfidenceSummary]` (capped or full per-page `page_no`, `mean_grade`, `low_grade`, `parse_score`, `layout_score`, `ocr_score`) to `ConfidenceSummary`. |
-| **GAP-3** | **Generated sibling artifact references (`output_files`)** | CLI Summary, Dashboard Export/Link Bar, HTML Header | Dashboard and CLI summaries need canonical relative references to sibling generated outputs (e.g., `review-queue.csv`, `audit-report.html`). | Add optional `output_files: dict[str, str]` (or `list[str]`) on `BatchAuditReport` populated by CLI/report writers, not by `AuditEngine`. |
-| **GAP-4** | **Per-document elapsed wall duration (`duration_seconds`)** | Dashboard Sort & Inspector, HTML Details | When `capture_timings=False` or a document fails before `TimeRecorder` initializes, `metrics.timings` is `{}` and no per-document duration is available. | Add `duration_seconds: float \| None = None` to `DocumentMetrics` (measured via `time.monotonic()` in `engine.py`). |
-
-> **Governance Note:** `BatchAuditReport` (`schema_version = "1.0.0"`) remains sufficient to implement Stage 4 CLI + Static HTML MVP immediately; `GAP-1` through `GAP-4` should be reviewed and approved before bumping to `1.1.0` if desired.
+| Gap ID | Status | Details |
+| :--- | :--- | :--- |
+| **GAP-1** | **Implemented (`v1.1.0`)** | `BatchAuditReport.config_snapshot: ConfigSnapshot \| None` captures non-secret, path-safe discovery/engine/policy settings (`artifacts_path_configured` boolean only; no host paths or secrets). |
+| **GAP-2** | **Deferred** | Per-page confidence breakdown (`ConfidenceReport.pages` detail) remains deferred; only aggregate scores and `pages_assessed` are included. |
+| **GAP-3** | **Deferred** | Generated output file references (`audit.json`, `report.html`, `review-queue.csv`) stay in CLI output rather than inside `BatchAuditReport`. |
+| **GAP-4** | **Implemented (`v1.1.0`)** | `DocumentMetrics.duration_seconds: float \| None` measures per-document monotonic wall duration around conversion/evaluation, distinct from Docling `timings`. |
 
 ---
 
