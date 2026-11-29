@@ -78,9 +78,7 @@ def _input_format(raw: str) -> InputFormat:
     try:
         return InputFormat(normalized)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            f"Unsupported input format {raw!r}."
-        ) from exc
+        raise argparse.ArgumentTypeError(f"Unsupported input format {raw!r}.") from exc
 
 
 def format_version_string() -> str:
@@ -332,6 +330,52 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show verbose report generation details.",
     )
     report_parser.add_argument(
+        "--no-color",
+        action="store_true",
+        help="Disable ANSI color output (also respects NO_COLOR).",
+    )
+
+    # --- dashboard subcommand ---
+    dashboard_parser = subparsers.add_parser(
+        "dashboard",
+        help="Start the local read-only web dashboard for an existing audit.json.",
+        description=(
+            "Serve the local-first Genflow DocAudit web dashboard from a validated "
+            "BatchAuditReport JSON file (schema v1.0.0 or v1.1.0) on loopback only."
+        ),
+        epilog=_EXIT_CODES_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    dashboard_parser.add_argument(
+        "audit_json",
+        type=Path,
+        help="Path to an existing BatchAuditReport JSON file.",
+    )
+    dashboard_parser.add_argument(
+        "--host",
+        type=str,
+        default="127.0.0.1",
+        help="Loopback host to bind (default: 127.0.0.1). Non-loopback hosts are rejected.",
+    )
+    dashboard_parser.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="TCP port to bind (0..65535; default: 8765; 0 picks an ephemeral port).",
+    )
+    dashboard_parser.add_argument(
+        "--open",
+        action="store_true",
+        dest="open_browser",
+        help="Attempt to open the dashboard URL in your default web browser.",
+    )
+    dashboard_parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="Suppress startup and shutdown status output.",
+    )
+    dashboard_parser.add_argument(
         "--no-color",
         action="store_true",
         help="Disable ANSI color output (also respects NO_COLOR).",

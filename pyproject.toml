@@ -73,6 +73,9 @@ repository = "https://github.com/genflow-consulting/genflow-docaudit"
 [tool.hatch.build.targets.wheel]
 packages = ["src/genflow_docaudit"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"assets/brand/genflow-mark.png" = "genflow_docaudit/dashboard/static/genflow-mark.png"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

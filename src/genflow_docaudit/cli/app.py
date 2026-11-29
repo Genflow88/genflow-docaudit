@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import webbrowser
 from collections.abc import Callable, Sequence
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -21,6 +22,7 @@ from genflow_docaudit.config import (
     EngineConfig,
     PolicyConfig,
 )
+from genflow_docaudit.dashboard import DashboardConfigError, DashboardServer
 from genflow_docaudit.engine import AuditEngine
 from genflow_docaudit.models import BatchAuditReport, QualityState
 from genflow_docaudit.reports import (
@@ -134,13 +136,9 @@ def _print_audit_summary(
         stdout.write("\nAction Queue:\n")
         for doc in flagged[:limit]:
             state_lbl = doc.policy.quality_state.value
-            reason_lbl = (
-                doc.policy.reasons[0].code.value if doc.policy.reasons else "FLAGGED"
-            )
+            reason_lbl = doc.policy.reasons[0].code.value if doc.policy.reasons else "FLAGGED"
             msg = doc.policy.reasons[0].message if doc.policy.reasons else ""
-            stdout.write(
-                f"  [{state_lbl}] {doc.diagnostics.source_path}  {reason_lbl} — {msg}\n"
-            )
+            stdout.write(f"  [{state_lbl}] {doc.diagnostics.source_path}  {reason_lbl} — {msg}\n")
         if len(flagged) > limit:
             stdout.write(f"  ... and {len(flagged) - limit} more item(s).\n")
 
@@ -148,9 +146,7 @@ def _print_audit_summary(
         limit = len(report.rejected_inputs) if verbose else 5
         stdout.write("\nRejected Inputs (Pre-Conversion):\n")
         for rej in report.rejected_inputs[:limit]:
-            stdout.write(
-                f"  [{rej.reason_code}] {rej.source_path} — {rej.reason}\n"
-            )
+            stdout.write(f"  [{rej.reason_code}] {rej.source_path} — {rej.reason}\n")
         if len(report.rejected_inputs) > limit:
             stdout.write(
                 f"  ... and {len(report.rejected_inputs) - limit} more rejected input(s).\n"
@@ -160,11 +156,7 @@ def _print_audit_summary(
         stdout.write("\nDocument Details:\n")
         for doc in report.documents:
             m = doc.metrics
-            dur = (
-                f"{m.duration_seconds:.3f}s"
-                if m.duration_seconds is not None
-                else "n/a"
-            )
+            dur = f"{m.duration_seconds:.3f}s" if m.duration_seconds is not None else "n/a"
             stdout.write(
                 f"  {doc.diagnostics.source_path}: state={doc.policy.quality_state.value}, "
                 f"status={doc.diagnostics.conversion_status}, "
@@ -187,13 +179,10 @@ def _validate_cli_audit_inputs(raw_paths: list[str], artifacts_path: Path | None
 
     # Reject completely nonexistent local paths when no remote URI or existing local path exists.
     has_existing_or_uri = any(
-        "://" in p or Path(p).exists() or Path(p).is_symlink()
-        for p in raw_paths
+        "://" in p or Path(p).exists() or Path(p).is_symlink() for p in raw_paths
     )
     if not has_existing_or_uri:
-        raise CliArgumentError(
-            "None of the supplied input paths exist on disk."
-        )
+        raise CliArgumentError("None of the supplied input paths exist on disk.")
 
 
 def _run_audit(
@@ -276,11 +265,7 @@ def _run_audit(
         stderr.write(f"[{index}/{total}] Auditing {safe_path}\n")
         stderr.flush()
 
-    engine = (
-        engine_factory(config)
-        if engine_factory is not None
-        else AuditEngine(config=config)
-    )
+    engine = engine_factory(config) if engine_factory is not None else AuditEngine(config=config)
     report = engine.audit_paths(paths, progress_callback=_progress)
 
     written: list[tuple[str, Path]] = []
@@ -382,10 +367,72 @@ def _run_report(
     return EXIT_OK
 
 
+def _run_dashboard(
+    args: argparse.Namespace,
+    *,
+    server_factory: Callable[[Path, str, int], DashboardServer] | None,
+    stdout: TextIO,
+    stderr: TextIO,
+) -> int:
+    audit_json = Path(args.audit_json)
+    host = str(args.host)
+    port = int(args.port)
+    quiet = bool(args.quiet)
+    no_color = bool(args.no_color)
+    open_browser = bool(args.open_browser)
+
+    if port < 0 or port > 65535:
+        raise CliArgumentError(f"--port must be between 0 and 65535, got {port}.")
+
+    factory = (
+        server_factory
+        if server_factory is not None
+        else (lambda path, h, p: DashboardServer(path, host=h, port=p))
+    )
+
+    try:
+        server = factory(audit_json, host, port)
+    except (DashboardConfigError, AuditReportLoadError) as exc:
+        stderr.write(f"Error: {exc}\n")
+        return EXIT_USAGE_ERROR
+    except OSError as exc:
+        stderr.write(f"Error: Unable to start local dashboard on {host}:{port}: {exc}\n")
+        return EXIT_INTERNAL_ERROR
+
+    use_color = _use_color(stdout, no_color_flag=no_color)
+    if not quiet:
+        url_label = _colorize(server.url, "1;34", use_color)
+        stdout.write(
+            f"{format_version_string()}\n"
+            f"Local dashboard serving at {url_label} (loopback only)\n"
+            f"Audit bundle: {_safe_display_path(audit_json)}\n"
+            f"Press Ctrl+C to stop.\n"
+        )
+        stdout.flush()
+
+    if open_browser:
+        try:
+            webbrowser.open(server.url)
+        except Exception as exc:  # pragma: no cover - defensive fallback for headless OSes
+            stderr.write(f"Warning: Could not open browser automatically: {exc}\n")
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        if not quiet:
+            stdout.write("\nShutting down local dashboard...\n")
+            stdout.flush()
+    finally:
+        server.stop()
+
+    return EXIT_OK
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
     engine_factory: Callable[[AuditConfig], AuditEngine] | None = None,
+    dashboard_server_factory: Callable[[Path, str, int], DashboardServer] | None = None,
     stdin: TextIO | None = None,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
@@ -424,6 +471,13 @@ def main(
             return _run_report(
                 args,
                 stdin=in_stream,
+                stdout=out_stream,
+                stderr=err_stream,
+            )
+        if command == "dashboard":
+            return _run_dashboard(
+                args,
+                server_factory=dashboard_server_factory,
                 stdout=out_stream,
                 stderr=err_stream,
             )

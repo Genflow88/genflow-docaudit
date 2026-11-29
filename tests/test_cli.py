@@ -122,6 +122,7 @@ def _run_cli(
     argv: list[str],
     *,
     engine_factory=None,
+    dashboard_server_factory=None,
     stdin_text: str = "",
 ) -> tuple[int, str, str]:
     stdout = io.StringIO()
@@ -130,6 +131,7 @@ def _run_cli(
     code = main(
         argv,
         engine_factory=engine_factory,
+        dashboard_server_factory=dashboard_server_factory,
         stdin=stdin,
         stdout=stdout,
         stderr=stderr,
@@ -140,13 +142,88 @@ def _run_cli(
 def test_cli_help_version_and_invalid_command() -> None:
     code, out, err = _run_cli(["--help"])
     assert code == EXIT_OK
-    assert "audit" in out and "report" in out
-    assert "dashboard" not in out
+    assert "audit" in out and "report" in out and "dashboard" in out
 
-    # Dashboard command must not exist in Stage 4
-    bad_code, _, bad_err = _run_cli(["dashboard", "audit.json"])
+    bad_code, _, bad_err = _run_cli(["unknowncmd", "audit.json"])
     assert bad_code == EXIT_USAGE_ERROR
     assert "invalid choice" in bad_err.lower()
+
+
+def test_cli_dashboard_startup_shutdown_and_validation(tmp_path: Path) -> None:
+    from genflow_docaudit.dashboard import DashboardConfigError
+
+    audit_path = tmp_path / "audit.json"
+    audit_path.write_text(_stub_report(QualityState.PASS).to_strict_json(), encoding="utf-8")
+
+    # Non-loopback host must be rejected with exit code 2
+    code_bad_host, _, err_bad_host = _run_cli(["dashboard", str(audit_path), "--host", "0.0.0.0"])
+    assert code_bad_host == EXIT_USAGE_ERROR
+    assert "loopback" in err_bad_host.lower()
+
+    # Invalid port must return exit code 2
+    code_bad_port, _, err_bad_port = _run_cli(["dashboard", str(audit_path), "--port", "99999"])
+    assert code_bad_port == EXIT_USAGE_ERROR
+    assert "65535" in err_bad_port
+
+    # Missing audit.json must return exit code 2
+    code_missing, _, err_missing = _run_cli(["dashboard", str(tmp_path / "missing.json")])
+    assert code_missing == EXIT_USAGE_ERROR
+    assert "does not exist" in err_missing.lower()
+
+    # Valid invocation uses factory, logs startup banner, and shuts down cleanly
+    events: list[str] = []
+
+    class _FakeServer:
+        url = "http://127.0.0.1:43210/"
+
+        def serve_forever(self) -> None:
+            events.append("serve")
+            raise KeyboardInterrupt()
+
+        def stop(self) -> None:
+            events.append("stop")
+
+    def _fake_factory(path: Path, host: str, port: int) -> _FakeServer:
+        assert path == audit_json_expected
+        assert host == "127.0.0.1"
+        assert port == 0
+        events.append("create")
+        return _FakeServer()
+
+    audit_json_expected = audit_path
+    code_ok, out_ok, err_ok = _run_cli(
+        ["dashboard", str(audit_path), "--port", "0", "--no-color"],
+        dashboard_server_factory=_fake_factory,  # type: ignore[arg-type]
+    )
+    assert code_ok == EXIT_OK
+    assert err_ok == ""
+    assert "Genflow DocAudit" in out_ok
+    assert "powered by Docling" in out_ok
+    assert "http://127.0.0.1:43210/" in out_ok
+    assert "Shutting down local dashboard" in out_ok
+    assert events == ["create", "serve", "stop"]
+
+    # Explicit bind error surfaces as EXIT_INTERNAL_ERROR (3)
+    def _bind_fail_factory(path: Path, host: str, port: int) -> _FakeServer:
+        raise OSError("address already in use")
+
+    code_bind, _, err_bind = _run_cli(
+        ["dashboard", str(audit_path)],
+        dashboard_server_factory=_bind_fail_factory,  # type: ignore[arg-type]
+    )
+    assert code_bind == 3
+    assert "address already in use" in err_bind.lower()
+
+    # DashboardConfigError surfaces as EXIT_USAGE_ERROR (2)
+    def _cfg_fail_factory(path: Path, host: str, port: int) -> _FakeServer:
+        raise DashboardConfigError("unsafe bind target")
+
+    code_cfg, _, err_cfg = _run_cli(
+        ["dashboard", str(audit_path)],
+        dashboard_server_factory=_cfg_fail_factory,  # type: ignore[arg-type]
+    )
+    assert code_cfg == EXIT_USAGE_ERROR
+    assert "unsafe bind target" in err_cfg.lower()
 
 
 def test_cli_invalid_inputs_and_missing_report_return_exit_2(tmp_path: Path) -> None:
@@ -230,9 +307,7 @@ def test_cli_stdout_json_quiet_verbose_and_overwrite_policy(tmp_path: Path) -> N
     sample.write_text("# Clean\n\nBody text for CLI.", encoding="utf-8")
 
     # --stdout-json keeps stdout strictly parseable JSON and sends progress to stderr
-    code, out, err = _run_cli(
-        ["audit", str(sample), "--pdf-pipeline", "native", "--stdout-json"]
-    )
+    code, out, err = _run_cli(["audit", str(sample), "--pdf-pipeline", "native", "--stdout-json"])
     assert code == EXIT_OK
     parsed = json.loads(out)
     assert parsed["schema_version"] == "1.1.0"
@@ -302,9 +377,7 @@ def test_integration_audit_and_report_reload_without_reconversion(tmp_path: Path
     # Reload via `report` subcommand and verify DocumentConverter is NOT invoked
     regen_dir = tmp_path / "regen"
     with patch("docling.document_converter.DocumentConverter") as mock_conv:
-        code_rep, out_rep, _ = _run_cli(
-            ["report", str(audit_json), "-o", str(regen_dir)]
-        )
+        code_rep, out_rep, _ = _run_cli(["report", str(audit_json), "-o", str(regen_dir)])
         assert code_rep == EXIT_OK
         mock_conv.assert_not_called()
 

@@ -15,8 +15,7 @@ Genflow DocAudit transforms local document ingestion batches into:
 1. **`audit.json`** — Versioned (`schema_version: "1.1.0"`, backward-compatible with `"1.0.0"`), strict RFC 8259 JSON bundle (`allow_nan=False`) containing diagnostics, structural metrics, confidence summaries, effective configuration snapshot (`config_snapshot`), and per-document monotonic duration (`duration_seconds`).
 2. **`report.html`** — Self-contained, offline, printable, WCAG 2.2 AA-aligned static HTML audit report with zero external CDN or script dependencies.
 3. **`review-queue.csv`** — Deterministic, formula-injection-protected UTF-8 CSV triage queue listing `FAIL`, `REVIEW`, and `NOT_ASSESSED` documents (`PASS` excluded).
-
-The local interactive web dashboard is deferred to **Stage 5** and is **not** implemented yet.
+4. **Local Web Dashboard** (`genflow-docaudit dashboard`) — Interactive, strictly loopback-only (`127.0.0.1`) read-only review UI served by Python stdlib HTTP + vanilla ES modules without rerunning conversion or modifying policy results.
 
 ---
 
@@ -77,6 +76,20 @@ genflow-docaudit audit ./corpus --pdf-pipeline native --stdout-json --quiet > au
 genflow-docaudit report ./audit-output/audit.json --output-dir ./shared-reports --overwrite
 ```
 
+### `dashboard` — Interactive Loopback Review UI
+
+```bash
+# Start the local read-only dashboard for an existing v1.0.0 or v1.1.0 audit.json
+genflow-docaudit dashboard ./audit-output/audit.json
+
+# Customize loopback host/port and attempt opening default browser
+genflow-docaudit dashboard ./audit-output/audit.json --host 127.0.0.1 --port 8765 --open
+```
+
+* **Startup & Shutdown**: Prints the bound loopback URL (`http://127.0.0.1:8765/` by default) on `stdout`. Stop cleanly at any time with `Ctrl+C` (`KeyboardInterrupt`, exit code `0`).
+* **Local Security Boundary**: Only `127.0.0.1`, `::1`, and `localhost` (normalized to `127.0.0.1`) are accepted; non-loopback bind hosts (`0.0.0.0`, `::`, LAN IPs) are rejected with exit code `2`. Only `GET` and `HEAD` requests are permitted (`405` on mutations), strict `Content-Security-Policy` (`default-src 'self'`, `script-src 'self'`) and `Cache-Control: no-store` on `/api/*` are enforced, `extracted_text` is stripped on `/api/report`, and sibling `report.html` / `review-queue.csv` artifacts must reside directly inside the `audit.json` directory without escaping via symlinks.
+* **Browser Requirements**: Any modern evergreen browser supporting standard ES2020 modules, `fetch()`, `Intl`, and CSS logical properties. No external CDN fonts, scripts, build tools, or database are used.
+
 ### Overwrite Policy
 Existing output files are **never** silently overwritten:
 * Interactive TTY sessions prompt before overwriting unless `--overwrite` is supplied.
@@ -130,7 +143,7 @@ Reports are always written before returning exit code `1`.
 * **Live `StandardPdfPipeline` confidence**: Not executed in the lightweight test environment (requires `genflow-docaudit[standard]` / `[pdf-ml]` and downloaded HuggingFace weights); tested via realistic `ConversionResult` / `ConfidenceReport` fixtures.
 * **Confidence coverage**: Docling `2.154.0` computes confidence only in `StandardPdfPipeline`, and `table_score` is unimplemented (`NaN` normalized to `None`).
 * **`docling-parse` on macOS `x86_64`**: `docling-parse==7.28.0` lacks prebuilt macOS `x86_64` wheels; use `--pdf-backend pypdfium2` on platforms without `docling-parse` wheels.
-* **Dashboard**: Deferred to Stage 5; no `dashboard` CLI command exists in Stage 4.
+* **Interactive dashboard scope**: The Stage 5 dashboard reads one validated `audit.json` file per invocation as a strictly read-only loopback session without persisting reviewer edits or running document conversions in the web process.
 
 ---
 

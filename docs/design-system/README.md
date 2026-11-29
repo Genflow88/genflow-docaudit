@@ -20,10 +20,10 @@ Genflow DocAudit uses an **editorial diagnostic aesthetic** built for clarity, a
 ## 2. Brand Usage & Attribution Rules
 
 ### Wordmark & Logo Direction
-* **Approved Logo Asset Check**: No vector/raster Genflow Consulting logo asset exists in the `genflow-docaudit` repository at Stage 3.
-* **Temporary Wordmark Direction**: Use a clean **typographic wordmark** (`Genflow` in semibold geometric/sans tracking paired with `DocAudit` in medium weight and a subtle brand-accent rule or square mark), followed by the subtitle:
+* **Official Brand Asset (Stage 5)**: `assets/brand/genflow-mark.png` (`124x126` RGBA PNG, hexagonal blue-violet aperture mark supplied by Genflow Consulting; packaged into wheel builds at `genflow_docaudit/dashboard/static/genflow-mark.png`).
+* **Presentation Rules**: Render `genflow-mark.png` at native proportions (e.g., `36x37` on a neutral dark badge container `#0F172A`) paired with the `Genflow DocAudit` wordmark and separate attribution:
   > **Genflow DocAudit — powered by Docling**
-* **Brand Approval Requirement**: Replace or formalize the temporary typographic wordmark only after Genflow Consulting approves an official SVG logo asset in `docs/design-system/assets/`.
+* **Fallback & Integrity**: Never modify logo proportions, geometry, or colors, never load from a remote URL, and fall back gracefully to text-only rendering if the optional asset is unavailable at runtime.
 
 ### Upstream Attribution Boundaries
 * Always include the attribution phrase **`Genflow DocAudit — powered by Docling`** in report headers/footers and documentation.

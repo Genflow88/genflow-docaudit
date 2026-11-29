@@ -63,12 +63,15 @@
 
 ---
 
-## 4. Frontend Implementation Options & Trade-Offs (Deferred Decision)
+## 4. Stage 5 Implementation Selection (Option A)
 
-No frontend framework is selected in Stage 3. Future Stage 4+ evaluation should compare these three local-first options:
+In Stage 5, **Option A (Python stdlib `ThreadingHTTPServer` + Vanilla JS ES Modules)** was selected and implemented in `src/genflow_docaudit/dashboard/` and wired to `genflow-docaudit dashboard <audit_json>`:
 
-| Option | Architecture | Pros | Cons / Trade-Offs |
-| :--- | :--- | :--- | :--- |
-| **A. Python Server + Minimal Vanilla JS/ES Modules** | Python stdlib/Starlette/FastAPI local server serving static HTML + clean modular vanilla JS (or Web Components) consuming `/api/report` JSON. | Zero Node.js build step; zero npm supply-chain footprint; tiny package size; shares Jinja/Python helpers with HTML report. | Manual DOM state management if interactive complexity grows significantly. |
-| **B. Server-Rendered Templates + Local HTMX** | Python renders HTML partials directly from `BatchAuditReport`; local vendored HTMX (~14 KB, no CDN) handles filter/sort/drawer requests. | Very simple Python-first codebase; near-zero custom JS; strong progressive enhancement. | Requires server round-trips for filtering; harder to make purely client-side without server. |
-| **C. Pre-Built Bundled SPA (e.g., Vite + TypeScript/Svelte/Preact)** | Pre-compiled static JS/CSS bundle shipped inside Python wheel (`genflow_docaudit/dashboard/static/`) reading JSON via local endpoint. | Rich typed UI components, fast client-side filtering/sorting, crisp state management. | Adds Node build pipeline to repo; larger maintenance surface; must enforce strict zero-CDN offline bundling. |
+- **Selected Architecture (`Option A`)**: Zero extra Python or Node.js runtime/build dependencies, zero npm supply chain, strictly loopback-only binding (`127.0.0.1` / `::1`), read-only `GET`/`HEAD` endpoints (`/`, `/static/*`, `/assets/genflow-mark.png`, `/api/report`, `/api/artifacts`, `/artifacts/report.html`, `/artifacts/review-queue.csv`), strict CSP (`default-src 'self'; script-src 'self'`), `.textContent`-only DOM rendering, and localization-ready `i18n.js`.
+- **Brand Asset Integration**: Uses the official Genflow Consulting mark (`assets/brand/genflow-mark.png`, `124x126` RGBA PNG, packaged into `genflow_docaudit/dashboard/static/genflow-mark.png`) rendered alongside `Genflow DocAudit` and the separate `powered by Docling` attribution, with automatic text-only fallback if unavailable.
+
+| Option | Architecture | Stage 5 Status |
+| :--- | :--- | :--- |
+| **A. Python stdlib HTTP Server + Vanilla JS ES Modules** | Stdlib `ThreadingHTTPServer` + `index.html`, `styles.css`, `app.js`, `i18n.js` consuming `/api/report` and `/api/artifacts`. | **Selected & Implemented (Stage 5)** |
+| **B. Server-Rendered Templates + Local HTMX** | Python renders HTML partials directly from `BatchAuditReport` via vendored HTMX. | Not selected |
+| **C. Pre-Built Bundled SPA** | Node-built Vite/TypeScript SPA shipped inside the Python wheel. | Not selected |

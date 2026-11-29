@@ -17,9 +17,11 @@ All tokens use semantic CSS custom property naming (`--gf-*`) and support both L
 | `--gf-text-primary` | `#0F172A` | Primary headings, body text, metric values | `17.8:1` on `#FFFFFF` |
 | `--gf-text-secondary` | `#334155` | Subtitles, metadata labels, secondary copy | `11.5:1` on `#FFFFFF` |
 | `--gf-text-muted` | `#475569` | Captions, timestamps, helper text | `8.3:1` on `#FFFFFF` (`>= 4.5:1` AA) |
-| `--gf-brand-primary` | `#0F4C5C` | Genflow deep petrol-teal wordmark accent, active tabs, primary buttons | `9.5:1` on `#FFFFFF` |
-| `--gf-brand-primary-hover` | `#0B3945` | Hover/active state for primary actions | `12.1:1` on `#FFFFFF` |
-| `--gf-focus-ring` | `#0369A1` | Keyboard `:focus-visible` 2px solid outline + 2px offset | `5.8:1` on `#FFFFFF` |
+| `--gf-brand-primary` | `#3730A3` (Dashboard) / `#0F4C5C` (Stage 4 HTML) | Primary brand wordmark/tab/button accent (`#3730A3` aligned with `genflow-mark.png` in Stage 5 dashboard; `#0F4C5C` legacy static HTML token) | `>= 9.4:1` on `#FFFFFF` |
+| `--gf-brand-primary-hover` | `#312E81` (Dashboard) / `#0B3945` (Static HTML) | Hover/active state for primary actions | `>= 11.4:1` on `#FFFFFF` |
+| `--gf-brand-accent` | `#4F46E5` (Dashboard) | Secondary interactive highlight, selected borders, active ring accent | `6.29:1` on `#FFFFFF` |
+| `--gf-brand-tint` | `#EEF2FF` (Dashboard) | Subtle selection & highlight surface background | — |
+| `--gf-focus-ring` | `#3730A3` (Dashboard) / `#0369A1` (Static HTML) | Keyboard `:focus-visible` 2px solid outline + 2px offset | `>= 5.8:1` on `#FFFFFF` |
 
 ### Semantic Status Tokens (Always Paired with Icon + Text Label)
 Each status defines foreground text (`-fg`), subtle surface fill (`-bg`), and border (`-border`), ensuring text contrast `>= 7:1` (exceeds WCAG 2.2 AA `4.5:1`) and clear visual separation between `NOT_ASSESSED` and `PASS`:

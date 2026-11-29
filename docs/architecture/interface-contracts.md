@@ -23,16 +23,17 @@ Every interface consumes `BatchAuditReport` (loaded via `load_audit_report()` su
 
 ## 2. Interface Responsibilities
 
-### A. CLI (`genflow_docaudit.cli` — Implemented Stage 4)
-- Uses stdlib `argparse` (`genflow-docaudit audit` and `genflow-docaudit report`; no `dashboard` command until Stage 5).
-- Writes strict JSON (`audit.json`), static HTML (`report.html`), and formula-safe CSV review queue (`review-queue.csv`).
+### A. CLI (`genflow_docaudit.cli` — Stage 4 `audit`/`report` + Stage 5 `dashboard`)
+- Uses stdlib `argparse` (`genflow-docaudit audit`, `genflow-docaudit report`, and `genflow-docaudit dashboard`).
+- Writes strict JSON (`audit.json`), static HTML (`report.html`), and formula-safe CSV review queue (`review-queue.csv`), and launches the loopback-only web dashboard (`--host`, `--port`, `--open`).
 - Enforces safe overwrite confirmation/flags and exact exit codes (`0`, `1`, `2`, `3`).
 
 ### B. Static HTML Report & CSV Queue (`genflow_docaudit.reports` — Implemented Stage 4)
 - Pure rendering functions taking `BatchAuditReport` -> self-contained offline HTML file (`render_html_report`) and formula-safe UTF-8 CSV (`render_review_queue_csv`).
 - Zero runtime network dependencies, zero conversion re-execution, zero policy recomputation.
 
-### C. Local Web Dashboard (`genflow_docaudit.dashboard` — Planned Stage 5)
-- Reads generated `BatchAuditReport` JSON artifacts (or invokes `AuditEngine` via the same shared Python service call).
-- Must never duplicate `policy.py` or `metrics.py` logic in frontend code; sorting, filtering, and reason explanations must reflect the authoritative `PolicyResult` and `ReasonCode` fields produced by the core engine.
-- Remains strictly optional: CLI and static HTML outputs must stay 100% functional without installing or starting the dashboard.
+### C. Local Web Dashboard (`genflow_docaudit.dashboard` — Implemented Stage 5)
+- Uses Python stdlib `ThreadingHTTPServer` bound strictly to loopback (`127.0.0.1` / `::1`) serving vanilla JS ES modules (`app.js`, `i18n.js`).
+- Loads and validates an existing `BatchAuditReport` JSON (`v1.0.0` or `v1.1.0`) via `load_audit_report()`, strips `extracted_text` before serving `/api/report`, and discovers optional sibling `report.html` / `review-queue.csv` via `/api/artifacts`.
+- Never duplicates `policy.py` or `metrics.py` logic in frontend code; sorting, filtering, and reason explanations reflect the authoritative `PolicyResult` and `ReasonCode` fields produced by the core engine.
+- Remains strictly optional: CLI and static HTML/CSV outputs stay 100% functional without starting the dashboard.

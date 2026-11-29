@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Genflow DocAudit — Local Audit Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="gf-skip-link" href="#main-content">Skip to main content</a>
+
+  <div class="gf-app-shell">
+    <header class="gf-header" role="banner">
+      <div class="gf-brand-lockup">
+        <div class="gf-brand-mark-wrap" id="brand-mark-wrap">
+          <img
+            id="brand-mark-img"
+            class="gf-brand-mark"
+            src="/assets/genflow-mark.png"
+            alt="Genflow Consulting"
+            width="36"
+            height="37"
+          >
+        </div>
+        <div>
+          <h1 class="gf-wordmark">
+            <span class="gf-wordmark-brand">Genflow</span>
+            <span class="gf-wordmark-product">DocAudit</span>
+          </h1>
+          <p class="gf-attribution" id="header-attribution">powered by Docling</p>
+        </div>
+      </div>
+
+      <div class="gf-header-right">
+        <div class="gf-header-badges">
+          <span class="gf-session-pill" id="session-pill">Local Session · 127.0.0.1 · Offline</span>
+          <span class="gf-schema-pill" id="schema-pill">Schema</span>
+        </div>
+        <div class="gf-run-meta" id="header-run-meta">Loading audit bundle…</div>
+        <div class="gf-artifact-bar" id="artifact-bar" aria-label="Exported report artifacts"></div>
+      </div>
+    </header>
+
+    <div class="gf-notice" role="note" id="privacy-banner">
+      <strong>Local-First &amp; Read-Only Session:</strong>
+      This dashboard runs strictly on loopback (127.0.0.1) without network uploads, databases, or document conversion.
+      Extracted document body text is excluded. <strong>PASS</strong> indicates no configured heuristic triggered and does not guarantee source fidelity.
+    </div>
+
+    <div id="load-error" class="gf-alert" role="alert" hidden></div>
+
+    <main id="main-content" tabindex="-1">
+      <!-- Tier 1: Batch Overview -->
+      <section class="gf-section" aria-labelledby="overview-heading">
+        <div class="gf-section-head">
+          <h2 id="overview-heading" class="gf-section-title">Batch Overview &amp; Quality Distribution</h2>
+          <div class="gf-meta-inline" id="overview-meta"></div>
+        </div>
+
+        <div class="gf-kpi-grid" id="kpi-grid" aria-label="Quality state counts"></div>
+
+        <div class="gf-dist-wrap" id="dist-wrap">
+          <div class="gf-dist-bar" id="dist-bar" role="img" aria-label="Quality state distribution"></div>
+          <ul class="gf-dist-legend" id="dist-legend"></ul>
+        </div>
+
+        <details class="gf-meta-details" id="env-config-details">
+          <summary class="gf-meta-summary">Processing Metadata &amp; Effective Configuration Snapshot</summary>
+          <div class="gf-two-col gf-meta-body">
+            <div>
+              <h3 class="gf-subsection-title">Execution Environment</h3>
+              <dl class="gf-kv-grid" id="env-kv"></dl>
+            </div>
+            <div>
+              <h3 class="gf-subsection-title">Effective Configuration Snapshot</h3>
+              <div id="config-kv-container"></div>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- Tier 2 + Tier 3: Inventory & Master-Detail Inspector -->
+      <section class="gf-section" aria-labelledby="triage-heading">
+        <div class="gf-triage-header">
+          <h2 id="triage-heading" class="gf-section-title">Document Inventory &amp; Triage</h2>
+          <div class="gf-view-tabs" role="tablist" aria-label="Audit views">
+            <button type="button" role="tab" class="gf-tab" id="tab-queue" aria-selected="true" data-view="queue">
+              Priority Queue
+            </button>
+            <button type="button" role="tab" class="gf-tab" id="tab-all" aria-selected="false" data-view="all">
+              All Documents
+            </button>
+            <button type="button" role="tab" class="gf-tab" id="tab-rejected" aria-selected="false" data-view="rejected">
+              Rejected Inputs
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter & Search Controls (for queue & all views) -->
+        <form class="gf-filter-bar" id="filter-bar" autocomplete="off">
+          <div class="gf-field gf-field-search">
+            <label for="search-input">Search path, filename, or SHA-256</label>
+            <input id="search-input" type="search" placeholder="Filter documents…">
+          </div>
+
+          <div class="gf-field">
+            <label for="filter-state">Quality State</label>
+            <select id="filter-state">
+              <option value="">All states</option>
+              <option value="FAIL">FAIL</option>
+              <option value="REVIEW">REVIEW</option>
+              <option value="NOT_ASSESSED">NOT ASSESSED</option>
+              <option value="PASS">PASS</option>
+            </select>
+          </div>
+
+          <div class="gf-field">
+            <label for="filter-status">Conversion Status</label>
+            <select id="filter-status">
+              <option value="">All statuses</option>
+            </select>
+          </div>
+
+          <div class="gf-field">
+            <label for="filter-reason">Reason Code</label>
+            <select id="filter-reason">
+              <option value="">All reason codes</option>
+            </select>
+          </div>
+
+          <div class="gf-field">
+            <label for="sort-select">Sort By</label>
+            <select id="sort-select">
+              <option value="priority_asc">Default Priority (FAIL → REVIEW → NOT ASSESSED → PASS)</option>
+              <option value="filename_asc">Filename (A → Z)</option>
+              <option value="filename_desc">Filename (Z → A)</option>
+              <option value="state_asc">Quality State (Severity)</option>
+              <option value="duration_desc">Duration (Longest first)</option>
+              <option value="duration_asc">Duration (Shortest first)</option>
+            </select>
+          </div>
+
+          <div class="gf-field-actions">
+            <button type="button" class="gf-btn gf-btn-secondary" id="reset-filters-btn">Reset Filters</button>
+          </div>
+        </form>
+
+        <div class="gf-status-row">
+          <div class="gf-result-count" id="result-count" role="status" aria-live="polite"></div>
+          <div class="gf-flagged-nav" aria-label="Flagged document stepping">
+            <button type="button" class="gf-btn gf-btn-secondary" id="prev-flagged-btn">Previous Flagged</button>
+            <button type="button" class="gf-btn gf-btn-secondary" id="next-flagged-btn">Next Flagged</button>
+          </div>
+        </div>
+
+        <div class="gf-workspace" id="doc-workspace">
+          <!-- Master Table Pane -->
+          <div class="gf-master-pane">
+            <div class="gf-table-wrap" id="docs-table-wrap">
+              <table class="gf-table gf-table--responsive" id="docs-table">
+                <caption class="gf-sr-only">Processed documents audit inventory</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" id="th-filename" aria-sort="none">
+                      <button type="button" class="gf-sort-btn" data-sort-col="filename">Document</button>
+                    </th>
+                    <th scope="col">Format</th>
+                    <th scope="col" id="th-state" aria-sort="ascending">
+                      <button type="button" class="gf-sort-btn" data-sort-col="state">State</button>
+                    </th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Primary Reason</th>
+                    <th scope="col" id="th-duration" aria-sort="none">
+                      <button type="button" class="gf-sort-btn" data-sort-col="duration">Duration</button>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody id="docs-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="gf-empty-state" id="docs-empty-state" hidden></div>
+
+            <div class="gf-pagination" id="pagination-bar" hidden>
+              <button type="button" class="gf-btn gf-btn-secondary" id="page-prev-btn">Previous Page</button>
+              <span class="gf-num" id="page-info"></span>
+              <button type="button" class="gf-btn gf-btn-secondary" id="page-next-btn">Next Page</button>
+            </div>
+          </div>
+
+          <!-- Tier 3: Detail Inspector Pane / Accessible Drawer -->
+          <aside
+            class="gf-detail-pane"
+            id="detail-pane"
+            aria-labelledby="detail-title"
+            tabindex="-1"
+          >
+            <div class="gf-detail-header">
+              <div>
+                <h3 id="detail-title" class="gf-detail-title">Document Diagnostics</h3>
+                <p class="gf-detail-subtitle" id="detail-subtitle">Select a document row to inspect full evidence.</p>
+              </div>
+              <button type="button" class="gf-btn gf-btn-secondary gf-drawer-close" id="drawer-close-btn">
+                Close
+              </button>
+            </div>
+            <div id="detail-content" class="gf-detail-content">
+              <p class="gf-muted">No document selected.</p>
+            </div>
+          </aside>
+        </div>
+
+        <!-- Rejected Inputs Panel -->
+        <div id="rejected-panel" hidden>
+          <div class="gf-table-wrap" id="rejected-table-wrap">
+            <table class="gf-table gf-table--responsive" id="rejected-table">
+              <caption>Inputs rejected during pre-conversion safe local discovery</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Source Path</th>
+                  <th scope="col">Filename</th>
+                  <th scope="col">Reason Code</th>
+                  <th scope="col">Explanation</th>
+                </tr>
+              </thead>
+              <tbody id="rejected-tbody"></tbody>
+            </table>
+          </div>
+          <div class="gf-empty-state" id="rejected-empty-state" hidden>
+            No inputs were rejected prior to conversion in this audit run.
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="gf-footer" role="contentinfo">
+      <span><strong>Genflow DocAudit — powered by Docling</strong> · Genflow Consulting (MIT License)</span>
+      <span>Independent product wrapping upstream Docling (MIT License). Close server cleanly with Ctrl+C in terminal.</span>
+    </footer>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
