@@ -636,6 +636,15 @@ body {
   font-size: 0.875rem;
 }
 
+.gf-table caption:not(.gf-sr-only) {
+  padding: 0.55rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--gf-text-secondary);
+  text-align: start;
+  border-bottom: 1px solid var(--gf-border-default);
+}
+
 .gf-table th,
 .gf-table td {
   text-align: start;
@@ -744,6 +753,8 @@ body {
 
 .gf-code-tag {
   display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   font-family: var(--gf-font-mono);
   font-size: 0.75rem;
   background: var(--gf-bg-subtle);
@@ -816,6 +827,11 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.875rem;
+  min-inline-size: 0;
+}
+
+.gf-detail-block {
+  min-inline-size: 0;
 }
 
 .gf-detail-block h4 {
@@ -855,6 +871,13 @@ body {
 }
 
 @media (max-width: 767px) {
+  .gf-table--responsive,
+  .gf-table--responsive tbody,
+  .gf-table--responsive caption:not(.gf-sr-only) {
+    display: block;
+    inline-size: 100%;
+  }
+
   .gf-table--responsive thead {
     position: absolute;
     width: 1px;
@@ -869,14 +892,34 @@ body {
     padding: 0.5rem 0.75rem;
   }
 
-  .gf-table--responsive tbody th,
-  .gf-table--responsive tbody td {
+  .gf-table--responsive tbody th {
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.75rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.2rem;
     padding: 0.35rem 0;
     border-bottom: 1px solid var(--gf-bg-subtle);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .gf-table--responsive tbody td {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--gf-bg-subtle);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .gf-table--responsive tbody th > *,
+  .gf-table--responsive tbody td > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
   }
 
   .gf-table--responsive tbody td::before,
@@ -948,6 +991,8 @@ body {
   border-radius: var(--gf-radius-md);
   padding: 0.625rem 0.75rem;
   background: var(--gf-bg-canvas);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .gf-metric-card + .gf-metric-card {
@@ -960,10 +1005,12 @@ body {
   align-items: baseline;
   gap: 0.5rem;
   flex-wrap: wrap;
+  min-inline-size: 0;
 }
 
 .gf-metric-meta {
   font-size: 0.75rem;
   color: var(--gf-text-muted);
   margin-block-start: 0.25rem;
+  overflow-wrap: anywhere;
 }
