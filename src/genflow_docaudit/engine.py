@@ -217,9 +217,8 @@ class _ScopedWarningCapture:
             msg_text = str(warn_msg.message)
             # Ignore internal numpy NaN-slice warnings triggered by unpopulated
             # ConfidenceReport properties or benign pydantic deprecation noise.
-            if (
-                issubclass(warn_msg.category, RuntimeWarning)
-                and ("Mean of empty slice" in msg_text or "All-NaN slice" in msg_text)
+            if issubclass(warn_msg.category, RuntimeWarning) and (
+                "Mean of empty slice" in msg_text or "All-NaN slice" in msg_text
             ):
                 continue
             filename = getattr(warn_msg, "filename", "") or ""
@@ -472,6 +471,9 @@ class AuditEngine:
         allowed_roots: Sequence[Path] | None = None,
         run_id: str | None = None,
         progress_callback: Callable[[int, int, str], None] | None = None,
+        result_callback: (
+            Callable[[DiscoveredInput, ConversionResult | None, DocumentAuditResult], None] | None
+        ) = None,
     ) -> BatchAuditReport:
         """Discover, convert, measure, and evaluate a batch of local documents."""
         started_at = datetime.now(timezone.utc)
@@ -509,6 +511,7 @@ class AuditEngine:
                     converter=converter,
                     item=item,
                     docling_version=docling_version,
+                    result_callback=result_callback,
                 )
                 documents.append(doc_result)
 
@@ -529,20 +532,12 @@ class AuditEngine:
             discovered_count=len(discovery.accepted),
             rejected_count=len(discovery.rejected),
             processed_count=len(documents),
-            pass_count=sum(
-                1 for d in documents if d.policy.quality_state == QualityState.PASS
-            ),
-            review_count=sum(
-                1 for d in documents if d.policy.quality_state == QualityState.REVIEW
-            ),
+            pass_count=sum(1 for d in documents if d.policy.quality_state == QualityState.PASS),
+            review_count=sum(1 for d in documents if d.policy.quality_state == QualityState.REVIEW),
             not_assessed_count=sum(
-                1
-                for d in documents
-                if d.policy.quality_state == QualityState.NOT_ASSESSED
+                1 for d in documents if d.policy.quality_state == QualityState.NOT_ASSESSED
             ),
-            fail_count=sum(
-                1 for d in documents if d.policy.quality_state == QualityState.FAIL
-            ),
+            fail_count=sum(1 for d in documents if d.policy.quality_state == QualityState.FAIL),
         )
 
         environment = EnvironmentMetadata(
@@ -561,9 +556,7 @@ class AuditEngine:
             started_at=started_at,
             completed_at=completed_at,
             environment=environment,
-            config_snapshot=build_config_snapshot(
-                self.config, resolved_backend=resolved_backend
-            ),
+            config_snapshot=build_config_snapshot(self.config, resolved_backend=resolved_backend),
             summary=summary,
             rejected_inputs=rejected_records,
             documents=documents,
@@ -575,11 +568,12 @@ class AuditEngine:
         converter: DocumentConverter,
         item: DiscoveredInput,
         docling_version: str,
+        result_callback: (
+            Callable[[DiscoveredInput, ConversionResult | None, DocumentAuditResult], None] | None
+        ) = None,
     ) -> DocumentAuditResult:
         eng = self.config.engine
-        safe_path = (
-            str(item.resolved_path) if eng.include_absolute_paths else item.safe_path
-        )
+        safe_path = str(item.resolved_path) if eng.include_absolute_paths else item.safe_path
         concurrent = settings.perf.doc_batch_concurrency > 1
         start_mono = time.monotonic()
 
@@ -601,7 +595,7 @@ class AuditEngine:
                     safe_path=safe_path,
                     include_absolute_paths=eng.include_absolute_paths,
                 )
-                return self._build_exception_result(
+                audit_res = self._build_exception_result(
                     item=item,
                     safe_path=safe_path,
                     exc=exc,
@@ -610,6 +604,9 @@ class AuditEngine:
                     docling_version=docling_version,
                     duration_seconds=duration_seconds,
                 )
+                if result_callback is not None:
+                    result_callback(item, None, audit_res)
+                return audit_res
 
         duration_seconds = round(max(0.0, time.monotonic() - start_mono), 6)
         captured_warnings = warn_scope.collect(
@@ -619,7 +616,7 @@ class AuditEngine:
         )
 
         if not conv_results:
-            return self._build_empty_yield_result(
+            audit_res = self._build_empty_yield_result(
                 item=item,
                 safe_path=safe_path,
                 captured_warnings=captured_warnings,
@@ -627,9 +624,12 @@ class AuditEngine:
                 docling_version=docling_version,
                 duration_seconds=duration_seconds,
             )
+            if result_callback is not None:
+                result_callback(item, None, audit_res)
+            return audit_res
 
         conv_res = conv_results[0]
-        return self._build_result_from_conversion(
+        audit_res = self._build_result_from_conversion(
             item=item,
             safe_path=safe_path,
             conv_res=conv_res,
@@ -638,6 +638,9 @@ class AuditEngine:
             docling_version=docling_version,
             duration_seconds=duration_seconds,
         )
+        if result_callback is not None:
+            result_callback(item, conv_res, audit_res)
+        return audit_res
 
     def _build_result_from_conversion(
         self,
@@ -653,9 +656,7 @@ class AuditEngine:
         eng = self.config.engine
         raw_format = getattr(conv_res.input, "format", None)
         input_format_str = (
-            raw_format.value
-            if raw_format is not None
-            else item.detected_format.value
+            raw_format.value if raw_format is not None else item.detected_format.value
         )
 
         sanitized_errors = [
@@ -667,9 +668,7 @@ class AuditEngine:
                 ),
                 module_name=err.module_name,
                 category=(
-                    err.category.value
-                    if hasattr(err.category, "value")
-                    else str(err.category)
+                    err.category.value if hasattr(err.category, "value") else str(err.category)
                 ),
                 page_no=err.page_no,
                 message=sanitize_message(

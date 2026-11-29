@@ -1,0 +1,60 @@
+{
+  "manifest_version": "1.0.0",
+  "description": "Genflow Consulting synthetic clean-room ground-truth manifest for Stage 7 MVP tests.",
+  "documents": [
+    {
+      "doc_id": "gf-synth-brief-html",
+      "source_sha256": "0a5fead6a56d7763f4c8fa917a9c85297c8eb4bcd31757d4b30299c2407f4ecd",
+      "source_name": "quarterly_brief.html",
+      "reference_text": "Genflow Synthetic Brief\n1. Executive Summary\nGenflow synthetic test revenue rose cleanly during Q4 across digital operations.\n1.1 Revenue Breakdown\nRecurring advisory engagements remained stable.\n<table><tr><th>Segment</th><th>Revenue</th><th>Growth</th></tr><tr><td>Advisory</td><td>$1,250,000</td><td>12.5%</td></tr><tr><td>Platform</td><td>$450,000</td><td>(5.0%)</td></tr></table>",
+      "headings": [
+        {
+          "text": "1. Executive Summary",
+          "children": [
+            {
+              "text": "1.1 Revenue Breakdown",
+              "children": []
+            }
+          ]
+        }
+      ],
+      "tables": [
+        {
+          "table_id": "rev-1",
+          "rows": [
+            {
+              "header": true,
+              "cells": [
+                "Segment",
+                "Revenue",
+                "Growth"
+              ]
+            },
+            {
+              "header": false,
+              "cells": [
+                "Advisory",
+                "1.25M",
+                "0.125"
+              ]
+            },
+            {
+              "header": false,
+              "cells": [
+                "Platform",
+                "450k",
+                "-5%"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "doc_id": "gf-synth-note-pdf",
+      "source_sha256": "6ce4e695c0f533146e0aa9883959a2ba7b8f814713c0ba06f133977ca383e322",
+      "source_name": "synthetic_note.pdf",
+      "reference_text": "Genflow Synthetic Note Independent local evaluation fixture."
+    }
+  ]
+}

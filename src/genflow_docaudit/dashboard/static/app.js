@@ -26,10 +26,13 @@ const PAGE_SIZE = 200;
 const appState = {
   report: null,
   artifacts: null,
+  evaluation: null,
+  evaluationByKey: new Map(),
+  evaluationError: null,
   allDocs: [],
   filteredDocs: [],
   flaggedDocs: [],
-  activeView: "queue", // "queue" | "all" | "rejected"
+  activeView: "queue", // "queue" | "all" | "rejected" | "evaluation"
   selectedIndex: -1, // index into allDocs
   currentPage: 1,
   filters: {
@@ -181,6 +184,13 @@ function renderHeaderAndArtifacts() {
     csvLink.href = "/artifacts/review-queue.csv";
     csvLink.download = "review-queue.csv";
     bar.appendChild(csvLink);
+    anyLink = true;
+  }
+  if (artifacts.evaluation_available) {
+    const evalLink = el("a", "gf-btn gf-btn-secondary", MESSAGES.en.downloadEvalJson);
+    evalLink.href = "/artifacts/evaluation.json";
+    evalLink.download = "evaluation.json";
+    bar.appendChild(evalLink);
     anyLink = true;
   }
   if (!anyLink) {
@@ -690,9 +700,212 @@ function renderDetailInspector(focusDetail) {
   }
   contentEl.appendChild(timBlock);
 
+  // Stage 7: Document Fidelity & RAG Diagnostics block (never mutates audit state)
+  const evalBlock = el("div", "gf-detail-block");
+  evalBlock.appendChild(el("h4", "", "Document Fidelity & RAG Diagnostics"));
+  const evalRec = findEvaluationForDoc(doc);
+  if (!evalRec) {
+    const msg = appState.evaluationError
+      ? `Evaluation artifact invalid: ${appState.evaluationError}`
+      : MESSAGES.en.evaluationUnavailable;
+    evalBlock.appendChild(el("p", "gf-muted", msg));
+  } else {
+    const metaDl = el("dl", "gf-kv-grid");
+    addKvItem(
+      metaDl,
+      "Evaluation Mode",
+      MESSAGES.en.evaluationModeLabels[evalRec.evaluation_mode] || evalRec.evaluation_mode
+    );
+    addKvItem(
+      metaDl,
+      "Availability",
+      MESSAGES.en.evaluationAvailabilityLabels[evalRec.availability] || evalRec.availability
+    );
+    addKvItem(
+      metaDl,
+      "Ground Truth ID",
+      evalRec.ground_truth_doc_id || MESSAGES.en.notAvailable,
+      true
+    );
+    addKvItem(
+      metaDl,
+      "Reference Modalities",
+      evalRec.ground_truth_modalities && evalRec.ground_truth_modalities.length > 0
+        ? evalRec.ground_truth_modalities.join(", ")
+        : "None (reference-free)"
+    );
+    evalBlock.appendChild(metaDl);
+
+    for (const metric of evalRec.metrics || []) {
+      const card = el("div", "gf-metric-card");
+      const head = el("div", "gf-metric-head");
+      head.appendChild(el("span", "gf-code-tag", metric.metric_name));
+      const badgeCls = `gf-eval-badge gf-eval-badge--${metric.availability}`;
+      const availLabel =
+        MESSAGES.en.evaluationAvailabilityLabels[metric.availability] || metric.availability;
+      const valText =
+        metric.value === null || metric.value === undefined
+          ? availLabel
+          : typeof metric.value === "boolean"
+          ? metric.value
+            ? "Yes"
+            : "No"
+          : typeof metric.value === "number" && !Number.isInteger(metric.value)
+          ? formatScore(metric.value)
+          : formatNumber(metric.value);
+      head.appendChild(el("span", badgeCls, `${valText} · ${availLabel}`));
+      card.appendChild(head);
+
+      const methodLbl =
+        MESSAGES.en.evaluationMethodLabels[metric.evaluation_method] || metric.evaluation_method;
+      card.appendChild(
+        el(
+          "div",
+          "gf-metric-meta",
+          `Method: ${methodLbl} · Source: ${metric.evidence_source}`
+        )
+      );
+      if (metric.reason_codes && metric.reason_codes.length > 0) {
+        card.appendChild(
+          el("div", "gf-metric-meta", `Reasons: ${metric.reason_codes.join(", ")}`)
+        );
+      }
+      card.appendChild(el("div", "gf-metric-meta", `Note: ${metric.limitations}`));
+      evalBlock.appendChild(card);
+    }
+  }
+  contentEl.appendChild(evalBlock);
+
   if (focusDetail) {
     pane.focus();
   }
+}
+
+function findEvaluationForDoc(doc) {
+  if (!appState.evaluation || !doc) return null;
+  const diag = doc.diagnostics;
+  return (
+    appState.evaluationByKey.get(`${diag.source_sha256}\n${diag.source_path}`) ||
+    appState.evaluationByKey.get(diag.source_sha256) ||
+    null
+  );
+}
+
+function formatMetricBrief(evalRec) {
+  const highlights = [];
+  for (const m of evalRec.metrics || []) {
+    if (m.availability !== "assessed") continue;
+    if (
+      [
+        "text_fidelity.nid",
+        "layout_quality.heading_recall",
+        "table_integrity.record_match",
+        "rag_readiness.chunk_count",
+        "layout_quality.heading_count",
+      ].includes(m.metric_name)
+    ) {
+      const val =
+        typeof m.value === "number" && !Number.isInteger(m.value)
+          ? formatScore(m.value)
+          : formatNumber(m.value);
+      highlights.push(`${m.metric_name.split(".")[1]}=${val}`);
+    }
+  }
+  return highlights.length > 0 ? highlights.slice(0, 4).join(" · ") : "No assessed metrics";
+}
+
+function renderEvaluationPanel() {
+  const warningEl = document.getElementById("evaluation-warning");
+  const summaryBar = document.getElementById("evaluation-summary-bar");
+  const tableWrap = document.getElementById("evaluation-table-wrap");
+  const tbody = document.getElementById("evaluation-tbody");
+  const emptyEl = document.getElementById("evaluation-empty-state");
+
+  warningEl.hidden = true;
+  warningEl.textContent = "";
+  summaryBar.replaceChildren();
+  tbody.replaceChildren();
+
+  if (appState.evaluationError) {
+    warningEl.hidden = false;
+    warningEl.textContent = `Invalid sibling evaluation.json ignored: ${appState.evaluationError}`;
+  } else if (appState.artifacts && appState.artifacts.evaluation_run_mismatch) {
+    warningEl.hidden = false;
+    warningEl.textContent =
+      "Warning: sibling evaluation.json audit_run_id does not match this audit.json run_id.";
+  }
+
+  const ev = appState.evaluation;
+  if (!ev) {
+    tableWrap.hidden = true;
+    emptyEl.hidden = false;
+    emptyEl.textContent = appState.evaluationError
+      ? `Unable to display evaluation results: ${appState.evaluationError}`
+      : MESSAGES.en.evaluationUnavailable;
+    return;
+  }
+
+  tableWrap.hidden = false;
+  emptyEl.hidden = true;
+
+  const s = ev.summary;
+  const kpis = [
+    ["Evaluation Mode", MESSAGES.en.evaluationModeLabels[ev.evaluation_mode] || ev.evaluation_mode],
+    ["Assessed Documents", `${formatNumber(s.assessed_documents)} / ${formatNumber(s.total_documents)}`],
+    ["Reference Metrics", formatNumber(s.reference_assessed_metric_count)],
+    ["Heuristic Flags", formatNumber(s.heuristic_warning_count)],
+  ];
+  for (const [label, val] of kpis) {
+    const card = el("div", "gf-kpi-card");
+    card.appendChild(el("div", "gf-kpi-label", label));
+    card.appendChild(el("div", "gf-kpi-value gf-num", val));
+    card.appendChild(el("div", "gf-kpi-sub", `Chunker: ${ev.config_snapshot.chunker_backend}`));
+    summaryBar.appendChild(card);
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const docEv of ev.documents || []) {
+    const tr = el("tr", "gf-table-row");
+    const th = el("th");
+    th.setAttribute("scope", "row");
+    th.setAttribute("data-label", "Document");
+    const nameEl = el("div", "gf-doc-name", docEv.source_name);
+    nameEl.setAttribute("dir", "auto");
+    const pathEl = el("div", "gf-doc-path gf-mono", docEv.source_path);
+    pathEl.setAttribute("dir", "auto");
+    th.append(nameEl, pathEl);
+
+    const tdMode = el(
+      "td",
+      "",
+      MESSAGES.en.evaluationModeLabels[docEv.evaluation_mode] || docEv.evaluation_mode
+    );
+    tdMode.setAttribute("data-label", "Mode");
+
+    const tdAvail = el("td");
+    tdAvail.setAttribute("data-label", "Availability");
+    tdAvail.appendChild(
+      el(
+        "span",
+        `gf-eval-badge gf-eval-badge--${docEv.availability}`,
+        MESSAGES.en.evaluationAvailabilityLabels[docEv.availability] || docEv.availability
+      )
+    );
+
+    const tdMetrics = el("td", "gf-mono", formatMetricBrief(docEv));
+    tdMetrics.setAttribute("data-label", "Key Metrics");
+
+    const reasonsTxt =
+      docEv.reason_codes && docEv.reason_codes.length > 0
+        ? docEv.reason_codes.join(", ")
+        : "No heuristic warnings";
+    const tdReasons = el("td", "", reasonsTxt);
+    tdReasons.setAttribute("data-label", "Reasons & Limitations");
+
+    tr.append(th, tdMode, tdAvail, tdMetrics, tdReasons);
+    frag.appendChild(tr);
+  }
+  tbody.appendChild(frag);
 }
 
 function updateFlaggedNavButtons() {
@@ -724,20 +937,30 @@ function stepFlagged(delta) {
 
 function setActiveView(view) {
   appState.activeView = view;
-  for (const id of ["tab-queue", "tab-all", "tab-rejected"]) {
+  for (const id of ["tab-queue", "tab-all", "tab-rejected", "tab-evaluation"]) {
     const tab = document.getElementById(id);
-    tab.setAttribute("aria-selected", tab.dataset.view === view ? "true" : "false");
+    if (tab) {
+      tab.setAttribute("aria-selected", tab.dataset.view === view ? "true" : "false");
+    }
   }
   const isRejected = view === "rejected";
-  document.getElementById("filter-bar").hidden = isRejected;
-  document.getElementById("doc-workspace").hidden = isRejected;
+  const isEval = view === "evaluation";
+  document.getElementById("filter-bar").hidden = isRejected || isEval;
+  document.getElementById("doc-workspace").hidden = isRejected || isEval;
   document.getElementById("rejected-panel").hidden = !isRejected;
-  document.querySelector(".gf-flagged-nav").hidden = isRejected;
+  document.getElementById("evaluation-panel").hidden = !isEval;
+  document.querySelector(".gf-flagged-nav").hidden = isRejected || isEval;
 
   if (isRejected) {
     renderRejectedTable();
     document.getElementById("result-count").textContent =
       `Showing ${formatNumber(appState.report.rejected_inputs.length)} rejected input(s)`;
+  } else if (isEval) {
+    renderEvaluationPanel();
+    const evCount = appState.evaluation ? (appState.evaluation.documents || []).length : 0;
+    document.getElementById("result-count").textContent = appState.evaluation
+      ? `Showing ${formatNumber(evCount)} evaluated document(s)`
+      : "Document Fidelity evaluation unavailable for this run";
   } else {
     applyFiltersAndSort();
   }
@@ -771,6 +994,10 @@ function wireEvents() {
   document.getElementById("tab-queue").addEventListener("click", () => setActiveView("queue"));
   document.getElementById("tab-all").addEventListener("click", () => setActiveView("all"));
   document.getElementById("tab-rejected").addEventListener("click", () => setActiveView("rejected"));
+  const evalTab = document.getElementById("tab-evaluation");
+  if (evalTab) {
+    evalTab.addEventListener("click", () => setActiveView("evaluation"));
+  }
 
   document.getElementById("search-input").addEventListener("input", (e) => {
     appState.filters.search = e.target.value;
@@ -853,6 +1080,38 @@ async function init() {
 
     appState.report = report;
     appState.artifacts = artifacts;
+    appState.evaluation = null;
+    appState.evaluationByKey = new Map();
+    appState.evaluationError = artifacts ? artifacts.evaluation_error || null : null;
+
+    if (artifacts && artifacts.evaluation_available) {
+      try {
+        const evalRes = await fetch("/api/evaluation");
+        if (evalRes.ok) {
+          const evalData = await evalRes.json();
+          appState.evaluation = evalData;
+          for (const item of evalData.documents || []) {
+            appState.evaluationByKey.set(`${item.source_sha256}\n${item.source_path}`, item);
+            if (!appState.evaluationByKey.has(item.source_sha256)) {
+              appState.evaluationByKey.set(item.source_sha256, item);
+            }
+          }
+        } else {
+          appState.evaluationError = `HTTP ${evalRes.status}`;
+        }
+      } catch (evalErr) {
+        appState.evaluationError = evalErr.message || String(evalErr);
+      }
+    }
+
+    const evCount = appState.evaluation ? (appState.evaluation.documents || []).length : 0;
+    const evTab = document.getElementById("tab-evaluation");
+    if (evTab) {
+      evTab.textContent = appState.evaluation
+        ? `Fidelity & RAG (${formatNumber(evCount)})`
+        : "Fidelity & RAG";
+    }
+
     appState.allDocs = (report.documents || []).map((doc, idx) => ({ ...doc, _idx: idx }));
     appState.flaggedDocs = appState.allDocs
       .filter((d) => d.policy.quality_state === "FAIL" || d.policy.quality_state === "REVIEW")

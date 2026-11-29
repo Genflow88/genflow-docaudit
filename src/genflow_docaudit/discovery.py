@@ -15,6 +15,13 @@ from genflow_docaudit.config import DiscoveryConfig
 
 _CHUNK_SIZE_BYTES = 65_536
 _URI_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+
+
+def is_remote_uri(raw: str) -> bool:
+    """Return True when a path string begins with a URL/URI scheme."""
+    return bool(_URI_SCHEME_RE.match(raw.strip()))
+
+
 _ZIP_MAGIC_PREFIXES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
 
 # Formats whose files are valid ZIP-based document containers rather than generic archives.
@@ -34,15 +41,11 @@ _ZIP_CONTAINER_FORMATS = frozenset(
     }
 )
 _ZIP_CONTAINER_EXTENSIONS: frozenset[str] = frozenset(
-    ext.lower()
-    for fmt in _ZIP_CONTAINER_FORMATS
-    for ext in FormatToExtensions.get(fmt, [])
+    ext.lower() for fmt in _ZIP_CONTAINER_FORMATS for ext in FormatToExtensions.get(fmt, [])
 )
 
 # Archive formats explicitly rejected in the local-first MVP.
-_GENERIC_ARCHIVE_EXTENSIONS = frozenset(
-    {"zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar"}
-)
+_GENERIC_ARCHIVE_EXTENSIONS = frozenset({"zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar"})
 
 _EXTENSION_TO_FORMATS: dict[str, list[InputFormat]] = {}
 for _fmt, _exts in FormatToExtensions.items():
@@ -268,10 +271,7 @@ def _validate_candidate(
             source_name,
         )
 
-    if (
-        config.allowed_formats is not None
-        and detected_format not in config.allowed_formats
-    ):
+    if config.allowed_formats is not None and detected_format not in config.allowed_formats:
         raise DiscoveryError(
             "DISALLOWED_FORMAT",
             (
@@ -281,9 +281,7 @@ def _validate_candidate(
             source_name,
         )
 
-    sha256, actual_size = _compute_sha256_bounded(
-        resolved, config.max_file_size_bytes
-    )
+    sha256, actual_size = _compute_sha256_bounded(resolved, config.max_file_size_bytes)
 
     return DiscoveredInput(
         resolved_path=resolved,
@@ -367,9 +365,7 @@ def discover_inputs(
 
         if candidate.is_dir() and not candidate.is_symlink():
             dir_root = candidate.resolve()
-            if explicit_roots and not any(
-                _is_within_root(dir_root, r) for r in explicit_roots
-            ):
+            if explicit_roots and not any(_is_within_root(dir_root, r) for r in explicit_roots):
                 rejected.append(
                     RejectedInput(
                         safe_path=candidate.name or "<directory>",
@@ -404,9 +400,7 @@ def discover_inputs(
                 accepted_by_resolved.setdefault(item.resolved_path, item)
         else:
             safe_path, _ = _safe_label_for_raw(candidate)
-            permitted = (
-                explicit_roots if explicit_roots else [candidate.parent.resolve()]
-            )
+            permitted = explicit_roots if explicit_roots else [candidate.parent.resolve()]
             try:
                 item = _validate_candidate(
                     candidate,

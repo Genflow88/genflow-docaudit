@@ -13,8 +13,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from genflow_docaudit.evaluation.models import EvaluationReport
 from genflow_docaudit.models import BatchAuditReport
-from genflow_docaudit.reports.loader import load_audit_report
+from genflow_docaudit.reports.loader import (
+    EvaluationReportLoadError,
+    load_audit_report,
+    load_evaluation_report,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -145,11 +150,31 @@ class _DashboardAppState:
         self.report = _sanitize_report_for_dashboard(report)
         self.report_json_bytes = self.report.to_strict_json(indent=None).encode("utf-8")
         self.brand_mark_path = resolve_brand_mark_path()
+        self.evaluation_report: EvaluationReport | None = None
+        self.evaluation_json_bytes: bytes | None = None
+        self.evaluation_error: str | None = None
+        self.evaluation_run_mismatch: bool = False
+        self._load_sibling_evaluation()
+
+    def _load_sibling_evaluation(self) -> None:
+        eval_path = _resolve_sibling_artifact(self.audit_json_path, "evaluation.json")
+        if eval_path is None:
+            return
+        try:
+            loaded = load_evaluation_report(eval_path)
+        except EvaluationReportLoadError as exc:
+            _log.warning("Invalid sibling evaluation.json ignored: %s", exc)
+            self.evaluation_error = str(exc)
+            return
+        self.evaluation_report = loaded
+        self.evaluation_json_bytes = loaded.to_strict_json(indent=None).encode("utf-8")
+        self.evaluation_run_mismatch = loaded.audit_run_id != self.report.run_id
 
     def sibling_artifacts(self) -> dict[str, Path | None]:
         return {
             "html": _resolve_sibling_artifact(self.audit_json_path, "report.html"),
             "csv": _resolve_sibling_artifact(self.audit_json_path, "review-queue.csv"),
+            "eval": _resolve_sibling_artifact(self.audit_json_path, "evaluation.json"),
         }
 
 
@@ -274,12 +299,17 @@ class _DashboardRequestHandler(BaseHTTPRequestHandler):
             artifacts = state.sibling_artifacts()
             html_avail = artifacts["html"] is not None
             csv_avail = artifacts["csv"] is not None
+            eval_avail = state.evaluation_json_bytes is not None
             payload = json.dumps(
                 {
                     "html_available": html_avail,
                     "csv_available": csv_avail,
+                    "evaluation_available": eval_avail,
                     "html_filename": "report.html" if html_avail else None,
                     "csv_filename": "review-queue.csv" if csv_avail else None,
+                    "evaluation_filename": "evaluation.json" if eval_avail else None,
+                    "evaluation_error": state.evaluation_error,
+                    "evaluation_run_mismatch": state.evaluation_run_mismatch,
                     "brand_mark_available": state.brand_mark_path is not None,
                 },
                 allow_nan=False,
@@ -288,6 +318,46 @@ class _DashboardRequestHandler(BaseHTTPRequestHandler):
                 HTTPStatus.OK.value,
                 payload,
                 "application/json; charset=utf-8",
+                head_only=head_only,
+            )
+            return
+
+        if raw_path == "/api/evaluation":
+            if state.evaluation_json_bytes is None:
+                if state.evaluation_error is not None:
+                    self._send_json_error(
+                        HTTPStatus.UNPROCESSABLE_ENTITY,
+                        state.evaluation_error,
+                        head_only=head_only,
+                    )
+                else:
+                    self._send_json_error(
+                        HTTPStatus.NOT_FOUND,
+                        "Evaluation report (evaluation.json) is not available.",
+                        head_only=head_only,
+                    )
+                return
+            self._send_bytes(
+                HTTPStatus.OK.value,
+                state.evaluation_json_bytes,
+                "application/json; charset=utf-8",
+                head_only=head_only,
+            )
+            return
+
+        if raw_path == "/artifacts/evaluation.json":
+            if state.evaluation_json_bytes is None:
+                self._send_json_error(
+                    HTTPStatus.NOT_FOUND,
+                    "Valid evaluation report (evaluation.json) is not available.",
+                    head_only=head_only,
+                )
+                return
+            self._send_bytes(
+                HTTPStatus.OK.value,
+                state.evaluation_json_bytes,
+                "application/json; charset=utf-8",
+                extra_headers={"Content-Disposition": 'attachment; filename="evaluation.json"'},
                 head_only=head_only,
             )
             return

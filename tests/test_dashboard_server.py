@@ -454,10 +454,141 @@ def test_server_handles_missing_and_symlink_escaping_artifacts(tmp_path: Path) -
         arts = json.loads(raw_arts.decode("utf-8"))
         assert arts["html_available"] is False
         assert arts["csv_available"] is False
+        assert arts["evaluation_available"] is False
         assert arts["html_filename"] is None
         assert arts["csv_filename"] is None
+        assert arts["evaluation_filename"] is None
 
         assert _request(server.url, "GET", "/artifacts/report.html")[0] == 404
         assert _request(server.url, "GET", "/artifacts/review-queue.csv")[0] == 404
+        assert _request(server.url, "GET", "/api/evaluation")[0] == 404
+        assert _request(server.url, "GET", "/artifacts/evaluation.json")[0] == 404
     finally:
         server.stop()
+
+
+def test_server_serves_valid_and_rejects_malformed_or_escaping_evaluation_json(
+    tmp_path: Path,
+) -> None:
+    from genflow_docaudit.evaluation.models import (
+        DocumentEvaluation,
+        EvaluationAvailability,
+        EvaluationBatchSummary,
+        EvaluationConfigSnapshot,
+        EvaluationMethod,
+        EvaluationMode,
+        EvaluationReport,
+        MetricResult,
+    )
+
+    report_dict = _make_report()
+    audit_path = tmp_path / "audit.json"
+    audit_path.write_text(json.dumps(report_dict), encoding="utf-8")
+
+    now = datetime(2026, 11, 29, 8, 0, 0, tzinfo=timezone.utc)
+    eval_rep = EvaluationReport(
+        audit_run_id=report_dict["run_id"],
+        audit_schema_version=report_dict["schema_version"],
+        evaluation_mode=EvaluationMode.REFERENCE_FREE,
+        evaluated_at=now,
+        environment=report_dict["environment"],
+        config_snapshot=EvaluationConfigSnapshot(
+            ground_truth_configured=False,
+            chunker_backend="genflow_docling_tree_fallback",
+            target_chunk_max_chars=2000,
+            tiny_chunk_min_chars=80,
+            near_empty_block_chars=2,
+            duplicate_block_min_chars=40,
+        ),
+        summary=EvaluationBatchSummary(
+            total_documents=1,
+            assessed_documents=1,
+            not_assessed_documents=0,
+            unavailable_documents=0,
+            reference_based_documents=0,
+            reference_free_documents=1,
+            mixed_documents=0,
+            heuristic_warning_count=0,
+            reference_assessed_metric_count=0,
+            not_assessed_metric_count=1,
+        ),
+        documents=[
+            DocumentEvaluation(
+                source_path="inputs/clean.pdf",
+                source_name="clean.pdf",
+                source_sha256="d" * 64,
+                input_format="pdf",
+                conversion_status="success",
+                evaluation_mode=EvaluationMode.REFERENCE_FREE,
+                availability=EvaluationAvailability.ASSESSED,
+                metrics=[
+                    MetricResult(
+                        metric_name="text_fidelity.nid",
+                        dimension="text_fidelity",
+                        value=None,
+                        unit="score",
+                        availability=EvaluationAvailability.NOT_ASSESSED,
+                        evaluation_method=EvaluationMethod.NOT_EVALUATED,
+                        evidence_source="no_reference_text",
+                        limitations="Missing GT.",
+                        reason_codes=["NO_GROUND_TRUTH"],
+                    )
+                ],
+            )
+        ],
+    )
+    eval_path = tmp_path / "evaluation.json"
+    eval_path.write_text(eval_rep.to_strict_json(), encoding="utf-8")
+
+    server = DashboardServer(audit_path, host="127.0.0.1", port=0)
+    server.start_background()
+    try:
+        st_arts, _, raw_arts = _request(server.url, "GET", "/api/artifacts")
+        assert st_arts == 200
+        arts = json.loads(raw_arts.decode("utf-8"))
+        assert arts["evaluation_available"] is True
+        assert arts["evaluation_filename"] == "evaluation.json"
+        assert arts["evaluation_error"] is None
+        assert arts["evaluation_run_mismatch"] is False
+
+        st_ev, hdrs_ev, body_ev = _request(server.url, "GET", "/api/evaluation")
+        assert st_ev == 200
+        assert hdrs_ev["cache-control"] == "no-store"
+        assert json.loads(body_ev.decode("utf-8"))["audit_run_id"] == report_dict["run_id"]
+
+        st_dl, hdrs_dl, _ = _request(server.url, "GET", "/artifacts/evaluation.json")
+        assert st_dl == 200
+        assert "attachment" in hdrs_dl["content-disposition"]
+    finally:
+        server.stop()
+
+    # Malformed evaluation.json surfaces non-fatal evaluation_error and 422 on /api/evaluation
+    eval_path.write_text("{malformed", encoding="utf-8")
+    bad_srv = DashboardServer(audit_path, host="127.0.0.1", port=0)
+    bad_srv.start_background()
+    try:
+        st_arts2, _, raw_arts2 = _request(bad_srv.url, "GET", "/api/artifacts")
+        assert st_arts2 == 200
+        arts2 = json.loads(raw_arts2.decode("utf-8"))
+        assert arts2["evaluation_available"] is False
+        assert arts2["evaluation_error"] is not None
+        assert _request(bad_srv.url, "GET", "/api/evaluation")[0] == 422
+    finally:
+        bad_srv.stop()
+
+    # Symlink-escaping evaluation.json is ignored cleanly
+    outside_eval = tmp_path / "outside_eval.json"
+    outside_eval.write_text(eval_rep.to_strict_json(), encoding="utf-8")
+    sym_dir = tmp_path / "sym_run"
+    sym_dir.mkdir()
+    sym_audit = sym_dir / "audit.json"
+    sym_audit.write_text(json.dumps(report_dict), encoding="utf-8")
+    (sym_dir / "evaluation.json").symlink_to(outside_eval)
+    sym_srv = DashboardServer(sym_audit, host="127.0.0.1", port=0)
+    sym_srv.start_background()
+    try:
+        arts3 = json.loads(_request(sym_srv.url, "GET", "/api/artifacts")[2].decode("utf-8"))
+        assert arts3["evaluation_available"] is False
+        assert _request(sym_srv.url, "GET", "/api/evaluation")[0] == 404
+    finally:
+        sym_srv.stop()

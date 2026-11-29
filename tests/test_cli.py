@@ -392,6 +392,109 @@ def test_integration_audit_and_report_reload_without_reconversion(tmp_path: Path
     # Verify CSV excludes PASS and contains empty.csv (REVIEW) + doc.md (NOT_ASSESSED)
     rows = list(csv.reader((regen_dir / "review-queue.csv").open(encoding="utf-8")))
     assert [r[0] for r in rows[1:]] == ["empty.csv", "doc.md"]
+    assert not (out_dir / "evaluation.json").exists()
+
+
+def test_cli_audit_with_eval_and_ground_truth_validation(tmp_path: Path) -> None:
+    import hashlib
+
+    doc_html = tmp_path / "brief.html"
+    doc_html.write_text(
+        "<html><body><h1>Title</h1><h2>1. Intro</h2><p>Clean paragraph.</p></body></html>",
+        encoding="utf-8",
+    )
+    sha = hashlib.sha256(doc_html.read_bytes()).hexdigest()
+
+    # Run --eval without manifest (Mode 2 reference-free)
+    eval_out_dir = tmp_path / "with_eval"
+    code, out, err = _run_cli(
+        [
+            "audit",
+            str(doc_html),
+            "--pdf-pipeline",
+            "native",
+            "--eval",
+            "-o",
+            str(eval_out_dir),
+        ]
+    )
+    assert code == EXIT_OK
+    assert "Evaluation (v1.0.0): mode=reference_free" in out
+    assert (eval_out_dir / "audit.json").exists()
+    eval_json = eval_out_dir / "evaluation.json"
+    assert eval_json.exists()
+    eval_payload = json.loads(eval_json.read_text(encoding="utf-8"))
+    assert eval_payload["schema_version"] == "1.0.0"
+    assert eval_payload["summary"]["total_documents"] == 1
+
+    # Run with valid ground-truth manifest (Mode 1 + Mode 2 mixed)
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "manifest_version": "1.0.0",
+                "documents": [
+                    {
+                        "doc_id": "brief-1",
+                        "source_sha256": sha,
+                        "source_name": "brief.html",
+                        "reference_text": "Title 1. Intro Clean paragraph.",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    eval_gt_dir = tmp_path / "with_gt"
+    code_gt, out_gt, _ = _run_cli(
+        [
+            "audit",
+            str(doc_html),
+            "--pdf-pipeline",
+            "native",
+            "--ground-truth-manifest",
+            str(manifest),
+            "-o",
+            str(eval_gt_dir),
+        ]
+    )
+    assert code_gt == EXIT_OK
+    assert "mode=mixed" in out_gt
+    gt_payload = json.loads((eval_gt_dir / "evaluation.json").read_text(encoding="utf-8"))
+    assert gt_payload["summary"]["reference_assessed_metric_count"] >= 1
+
+    # Mismatched manifest hash fails cleanly with EXIT_USAGE_ERROR (2)
+    bad_manifest = tmp_path / "bad_manifest.json"
+    bad_manifest.write_text(
+        json.dumps(
+            {
+                "manifest_version": "1.0.0",
+                "documents": [
+                    {
+                        "doc_id": "brief-1",
+                        "source_sha256": "f" * 64,
+                        "source_name": "brief.html",
+                        "reference_text": "Other",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    code_bad, _, err_bad = _run_cli(
+        [
+            "audit",
+            str(doc_html),
+            "--pdf-pipeline",
+            "native",
+            "--ground-truth-manifest",
+            str(bad_manifest),
+            "-o",
+            str(tmp_path / "bad_out"),
+        ]
+    )
+    assert code_bad == EXIT_USAGE_ERROR
+    assert "mismatch" in err_bad.lower() or "refusing" in err_bad.lower()
 
 
 def test_python_module_entrypoint_runs() -> None:

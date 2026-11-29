@@ -370,15 +370,79 @@ def test_dashboard_es_modules_live_dom_workflows(tmp_path: Path) -> None:
     )
     app_dest.write_text(app_text, encoding="utf-8")
 
-    # Scenario 1: Rich v1.1.0 report with artifacts, XSS filename, Unicode, missing metrics
+    # Scenario 1: Rich v1.1.0 report with artifacts, evaluation.json, XSS filename, Unicode
     rich_dir = tmp_path / "rich"
     rich_dir.mkdir()
     rich_audit = rich_dir / "audit.json"
-    rich_audit.write_text(json.dumps(_build_rich_report(schema_version="1.1.0")), encoding="utf-8")
+    rich_payload = _build_rich_report(schema_version="1.1.0")
+    rich_audit.write_text(json.dumps(rich_payload), encoding="utf-8")
     (rich_dir / "report.html").write_text("<html></html>", encoding="utf-8")
     (rich_dir / "review-queue.csv").write_text("a,b\n", encoding="utf-8")
+    (rich_dir / "evaluation.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0.0",
+                "product": "genflow-docaudit",
+                "attribution": "Genflow DocAudit — powered by Docling",
+                "audit_run_id": rich_payload["run_id"],
+                "audit_schema_version": "1.1.0",
+                "evaluation_mode": "mixed",
+                "evaluated_at": "2026-11-29T07:35:00Z",
+                "environment": rich_payload["environment"],
+                "config_snapshot": {
+                    "ground_truth_configured": True,
+                    "chunker_backend": "genflow_docling_tree_fallback",
+                    "target_chunk_max_chars": 2000,
+                    "tiny_chunk_min_chars": 80,
+                    "near_empty_block_chars": 2,
+                    "duplicate_block_min_chars": 40,
+                },
+                "summary": {
+                    "total_documents": 1,
+                    "assessed_documents": 1,
+                    "not_assessed_documents": 0,
+                    "unavailable_documents": 0,
+                    "reference_based_documents": 0,
+                    "reference_free_documents": 0,
+                    "mixed_documents": 1,
+                    "heuristic_warning_count": 0,
+                    "reference_assessed_metric_count": 1,
+                    "not_assessed_metric_count": 0,
+                },
+                "documents": [
+                    {
+                        "source_path": 'inputs/<script>alert("xss")</script>.pdf',
+                        "source_name": '<script>alert("xss")</script>.pdf',
+                        "source_sha256": "1" * 64,
+                        "input_format": "pdf",
+                        "conversion_status": "failure",
+                        "evaluation_mode": "mixed",
+                        "availability": "unavailable",
+                        "ground_truth_doc_id": None,
+                        "ground_truth_modalities": [],
+                        "reason_codes": ["CONVERSION_UNUSABLE"],
+                        "limitations": ["Conversion failed."],
+                        "metrics": [
+                            {
+                                "metric_name": "text_fidelity.nid",
+                                "dimension": "text_fidelity",
+                                "value": None,
+                                "unit": "score",
+                                "availability": "unavailable",
+                                "evaluation_method": "not_evaluated",
+                                "evidence_source": "conversion_result",
+                                "limitations": "Conversion unusable.",
+                                "reason_codes": ["CONVERSION_UNUSABLE"],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
-    # Scenario 2: Legacy v1.0.0 report (no config_snapshot, no duration_seconds)
+    # Scenario 2: Legacy v1.0.0 report (no config_snapshot, no evaluation.json)
     v10_dir = tmp_path / "v10"
     v10_dir.mkdir()
     v10_audit = v10_dir / "audit.json"
@@ -390,6 +454,14 @@ def test_dashboard_es_modules_live_dom_workflows(tmp_path: Path) -> None:
     empty_audit = empty_dir / "audit.json"
     empty_audit.write_text(json.dumps(_build_empty_report()), encoding="utf-8")
 
+    # Scenario 4: Valid audit.json paired with malformed evaluation.json
+    bad_eval_dir = tmp_path / "bad_eval"
+    bad_eval_dir.mkdir()
+    bad_eval_audit = bad_eval_dir / "audit.json"
+    bad_eval_audit.write_text(json.dumps(rich_payload), encoding="utf-8")
+    (bad_eval_dir / "evaluation.json").write_text("{corrupt-json", encoding="utf-8")
+    empty_audit.write_text(json.dumps(_build_empty_report()), encoding="utf-8")
+
     runner_js = tmp_path / "ui_runner.mjs"
     runner_js.write_text(
         f"""
@@ -399,13 +471,15 @@ const STATIC_ELEMENT_IDS = [
   "brand-mark-wrap", "brand-mark-img", "header-attribution", "session-pill", "schema-pill",
   "header-run-meta", "artifact-bar", "privacy-banner", "load-error", "main-content",
   "overview-meta", "kpi-grid", "dist-bar", "dist-legend", "env-kv", "config-kv-container",
-  "tab-queue", "tab-all", "tab-rejected", "filter-bar", "search-input", "filter-state",
-  "filter-status", "filter-reason", "sort-select", "reset-filters-btn", "result-count",
-  "prev-flagged-btn", "next-flagged-btn", "doc-workspace", "th-filename", "th-state",
-  "th-duration", "docs-table-wrap", "docs-tbody", "docs-empty-state", "pagination-bar",
-  "page-prev-btn", "page-next-btn", "page-info", "detail-pane", "detail-title",
-  "detail-subtitle", "drawer-close-btn", "detail-content", "rejected-panel",
-  "rejected-table-wrap", "rejected-tbody", "rejected-empty-state"
+  "tab-queue", "tab-all", "tab-rejected", "tab-evaluation", "filter-bar", "search-input",
+  "filter-state", "filter-status", "filter-reason", "sort-select", "reset-filters-btn",
+  "result-count", "prev-flagged-btn", "next-flagged-btn", "doc-workspace", "th-filename",
+  "th-state", "th-duration", "docs-table-wrap", "docs-tbody", "docs-empty-state",
+  "pagination-bar", "page-prev-btn", "page-next-btn", "page-info", "detail-pane",
+  "detail-title", "detail-subtitle", "drawer-close-btn", "detail-content", "rejected-panel",
+  "rejected-table-wrap", "rejected-tbody", "rejected-empty-state", "evaluation-panel",
+  "evaluation-warning", "evaluation-summary-bar", "evaluation-table-wrap", "evaluation-tbody",
+  "evaluation-empty-state"
 ];
 
 class MockClassList {{
@@ -503,12 +577,16 @@ function createDom(baseUrl) {{
     "pagination-bar",
     "rejected-panel",
     "rejected-empty-state",
+    "evaluation-panel",
+    "evaluation-warning",
+    "evaluation-empty-state",
   ]) {{
     byId.get(hiddenId).hidden = true;
   }}
   byId.get("tab-queue").dataset.view = "queue";
   byId.get("tab-all").dataset.view = "all";
   byId.get("tab-rejected").dataset.view = "rejected";
+  byId.get("tab-evaluation").dataset.view = "evaluation";
   byId.get("sort-select").value = "priority_asc";
 
   const sortBtns = ["filename", "state", "duration"].map((col) => {{
@@ -516,7 +594,12 @@ function createDom(baseUrl) {{
     btn.dataset.sortCol = col;
     return btn;
   }});
-  const tabs = [byId.get("tab-queue"), byId.get("tab-all"), byId.get("tab-rejected")];
+  const tabs = [
+    byId.get("tab-queue"),
+    byId.get("tab-all"),
+    byId.get("tab-rejected"),
+    byId.get("tab-evaluation"),
+  ];
   const flaggedNav = new MockNode("div");
   const docListeners = {{}};
 
@@ -641,18 +724,39 @@ if (mode === "rich") {{
   byId.get("tab-rejected").dispatch("click");
   assert.equal(byId.get("rejected-panel").hidden, false);
   assert.ok(byId.get("rejected-tbody").textContent.includes("skip_me.exe"));
+
+  // Switch to Fidelity & RAG tab and verify evaluation rendering + zero script tags
+  byId.get("tab-evaluation").dispatch("click");
+  assert.equal(byId.get("evaluation-panel").hidden, false);
+  assert.equal(byId.get("evaluation-empty-state").hidden, true);
+  assert.ok(byId.get("evaluation-summary-bar").textContent.includes("genflow_docling_tree_fallback"));
+  assert.ok(byId.get("evaluation-tbody").textContent.includes("CONVERSION_UNUSABLE"));
+  assert.equal(walk(byId.get("evaluation-tbody"), (n) => n.tagName === "SCRIPT").length, 0);
 }} else if (mode === "v10") {{
   assert.match(byId.get("schema-pill").textContent, /1\\.0\\.0/);
   assert.ok(byId.get("config-kv-container").textContent.includes("v1.0.0"));
+  byId.get("tab-evaluation").dispatch("click");
+  assert.equal(byId.get("evaluation-empty-state").hidden, false);
+  assert.ok(byId.get("evaluation-empty-state").textContent.includes("--eval"));
 }} else if (mode === "empty") {{
   assert.equal(byId.get("docs-tbody").children.length, 0);
   assert.equal(byId.get("docs-empty-state").hidden, false);
+}} else if (mode === "bad_eval") {{
+  assert.equal(byId.get("load-error").hidden, true);
+  byId.get("tab-evaluation").dispatch("click");
+  assert.equal(byId.get("evaluation-warning").hidden, false);
+  assert.equal(byId.get("evaluation-empty-state").hidden, false);
 }}
 """,
         encoding="utf-8",
     )
 
-    for mode, audit_file in (("rich", rich_audit), ("v10", v10_audit), ("empty", empty_audit)):
+    for mode, audit_file in (
+        ("rich", rich_audit),
+        ("v10", v10_audit),
+        ("empty", empty_audit),
+        ("bad_eval", bad_eval_audit),
+    ):
         server = DashboardServer(audit_file, host="127.0.0.1", port=0)
         server.start_background()
         try:

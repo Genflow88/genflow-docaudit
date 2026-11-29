@@ -23,7 +23,15 @@ from genflow_docaudit.config import (
     PolicyConfig,
 )
 from genflow_docaudit.dashboard import DashboardConfigError, DashboardServer
+from genflow_docaudit.discovery import DiscoveredInput
 from genflow_docaudit.engine import AuditEngine
+from genflow_docaudit.evaluation import (
+    DocumentEvaluation,
+    EvaluationConfig,
+    EvaluationReport,
+    EvaluationRunner,
+    GroundTruthLoadError,
+)
 from genflow_docaudit.models import BatchAuditReport, QualityState
 from genflow_docaudit.reports import (
     AuditReportLoadError,
@@ -205,8 +213,20 @@ def _run_audit(
     fail_on_review: bool = args.fail_on_review
     artifacts_path: Path | None = args.artifacts_path
     no_timeout: bool = args.no_timeout
+    gt_manifest: Path | None = getattr(args, "ground_truth_manifest", None)
+    eval_out: Path | None = getattr(args, "eval_out", None)
+    run_eval: bool = (
+        bool(getattr(args, "run_eval", False)) or gt_manifest is not None or eval_out is not None
+    )
 
     _validate_cli_audit_inputs(paths, artifacts_path)
+
+    eval_runner: EvaluationRunner | None = None
+    if run_eval:
+        try:
+            eval_runner = EvaluationRunner(EvaluationConfig(ground_truth_manifest=gt_manifest))
+        except GroundTruthLoadError as exc:
+            raise CliArgumentError(str(exc)) from exc
 
     write_files = not stdout_json or output_dir_arg is not None or output_formats_arg is not None
     selected_formats = (
@@ -224,15 +244,17 @@ def _run_audit(
             planned_targets.append(("HTML report", output_dir / "report.html"))
         if "csv" in selected_formats:
             planned_targets.append(("CSV queue", output_dir / "review-queue.csv"))
+    if run_eval and (write_files or eval_out is not None):
+        planned_targets.append(("Eval JSON", eval_out or (output_dir / "evaluation.json")))
 
-        if not _check_overwrite_targets(
-            [p for _, p in planned_targets],
-            overwrite=overwrite,
-            quiet=quiet,
-            stdin=stdin,
-            stderr=stderr,
-        ):
-            return EXIT_USAGE_ERROR
+    if planned_targets and not _check_overwrite_targets(
+        [p for _, p in planned_targets],
+        overwrite=overwrite,
+        quiet=quiet,
+        stdin=stdin,
+        stderr=stderr,
+    ):
+        return EXIT_USAGE_ERROR
 
     allowed_formats_list = args.input_format
     config = AuditConfig(
@@ -266,16 +288,59 @@ def _run_audit(
         stderr.flush()
 
     engine = engine_factory(config) if engine_factory is not None else AuditEngine(config=config)
-    report = engine.audit_paths(paths, progress_callback=_progress)
+    doc_evaluations: list[DocumentEvaluation] = []
+
+    def _eval_result_callback(
+        item: DiscoveredInput,
+        conv_res: object | None,
+        audit_doc: object,
+    ) -> None:
+        if eval_runner is None:
+            return
+        from docling.datamodel.document import ConversionResult
+
+        from genflow_docaudit.models import DocumentAuditResult
+
+        assert isinstance(audit_doc, DocumentAuditResult)
+        typed_conv = conv_res if isinstance(conv_res, ConversionResult) else None
+        try:
+            doc_eval = eval_runner.evaluate_document(
+                source_file_path=item.resolved_path,
+                audit_result=audit_doc,
+                conv_res=typed_conv,
+            )
+        except GroundTruthLoadError as exc:
+            raise CliArgumentError(str(exc)) from exc
+        doc_evaluations.append(doc_eval)
+
+    if eval_runner is not None:
+        report = engine.audit_paths(
+            paths,
+            progress_callback=_progress,
+            result_callback=_eval_result_callback,
+        )
+    else:
+        report = engine.audit_paths(paths, progress_callback=_progress)
+    eval_report: EvaluationReport | None = (
+        eval_runner.finalize_report(
+            audit_report=report,
+            doc_evaluations=doc_evaluations,
+        )
+        if eval_runner is not None
+        else None
+    )
 
     written: list[tuple[str, Path]] = []
     for label, target in planned_targets:
-        if target.name == "audit.json":
+        if label == "JSON bundle":
             _write_json_report(report, target)
-        elif target.name == "report.html":
+        elif label == "HTML report":
             write_html_report(report, target)
-        elif target.name == "review-queue.csv":
+        elif label == "CSV queue":
             write_review_queue_csv(report, target)
+        elif label == "Eval JSON" and eval_report is not None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(eval_report.to_strict_json(indent=2) + "\n", encoding="utf-8")
         written.append((label, target))
 
     if stdout_json:
@@ -290,6 +355,15 @@ def _run_audit(
             use_color=color,
             stdout=stdout,
         )
+        if eval_report is not None:
+            es = eval_report.summary
+            stdout.write(
+                f"Evaluation (v{eval_report.schema_version}): "
+                f"mode={eval_report.evaluation_mode.value} "
+                f"assessed={es.assessed_documents}/{es.total_documents} "
+                f"ref_metrics={es.reference_assessed_metric_count} "
+                f"heuristic_warnings={es.heuristic_warning_count}\n"
+            )
 
     if report.summary.fail_count > 0:
         return EXIT_QUALITY_GATE

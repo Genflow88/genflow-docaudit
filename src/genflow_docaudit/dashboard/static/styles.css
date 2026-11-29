@@ -908,3 +908,62 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+.gf-eval-summary {
+  margin-block-end: 1rem;
+}
+
+.gf-eval-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--gf-radius-sm);
+  font-size: 0.75rem;
+  font-weight: 600;
+  border: 1px solid var(--gf-border-default);
+  background: var(--gf-bg-subtle);
+  color: var(--gf-text-secondary);
+}
+
+.gf-eval-badge--assessed {
+  background: var(--gf-brand-tint);
+  border-color: var(--gf-brand-accent);
+  color: var(--gf-brand-primary);
+}
+
+.gf-eval-badge--not_assessed {
+  background: var(--gf-status-na-bg);
+  border-color: var(--gf-status-na-border);
+  color: var(--gf-status-na-fg);
+}
+
+.gf-eval-badge--unavailable {
+  background: var(--gf-status-review-bg);
+  border-color: var(--gf-status-review-border);
+  color: var(--gf-status-review-fg);
+}
+
+.gf-metric-card {
+  border: 1px solid var(--gf-border-default);
+  border-radius: var(--gf-radius-md);
+  padding: 0.625rem 0.75rem;
+  background: var(--gf-bg-canvas);
+}
+
+.gf-metric-card + .gf-metric-card {
+  margin-block-start: 0.5rem;
+}
+
+.gf-metric-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.gf-metric-meta {
+  font-size: 0.75rem;
+  color: var(--gf-text-muted);
+  margin-block-start: 0.25rem;
+}

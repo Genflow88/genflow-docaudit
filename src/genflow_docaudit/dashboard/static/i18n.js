@@ -30,6 +30,24 @@ export const MESSAGES = {
       "Sibling HTML/CSV artifacts not found next to this audit JSON. Run `genflow-docaudit report` to generate them.",
     openHtmlReport: "Open HTML Report",
     downloadCsvQueue: "Download CSV Queue",
+    downloadEvalJson: "Download Evaluation JSON",
+    evaluationUnavailable:
+      "Sibling evaluation.json not found next to this audit JSON. Run `genflow-docaudit audit ... --eval` to generate Document Fidelity diagnostics.",
+    evaluationAvailabilityLabels: {
+      assessed: "Assessed",
+      not_assessed: "Not assessed",
+      unavailable: "Unavailable",
+    },
+    evaluationMethodLabels: {
+      reference_measured: "Reference-measured",
+      heuristic_diagnostic: "Heuristic diagnostic",
+      not_evaluated: "Not evaluated",
+    },
+    evaluationModeLabels: {
+      reference_based: "Reference-based",
+      reference_free: "Reference-free",
+      mixed: "Mixed",
+    },
   },
 };
 

@@ -93,6 +93,9 @@
             <button type="button" role="tab" class="gf-tab" id="tab-rejected" aria-selected="false" data-view="rejected">
               Rejected Inputs
             </button>
+            <button type="button" role="tab" class="gf-tab" id="tab-evaluation" aria-selected="false" data-view="evaluation">
+              Fidelity &amp; RAG
+            </button>
           </div>
         </div>
 
@@ -229,6 +232,34 @@
           <div class="gf-empty-state" id="rejected-empty-state" hidden>
             No inputs were rejected prior to conversion in this audit run.
           </div>
+        </div>
+
+        <!-- Stage 7: Document Fidelity & RAG Evaluation Panel -->
+        <div id="evaluation-panel" hidden>
+          <div id="evaluation-warning" class="gf-alert" role="alert" hidden></div>
+          <div class="gf-notice" role="note">
+            <strong>Fidelity vs. Operational Status:</strong>
+            Document Fidelity evaluation complements operational audit status without modifying
+            <code>PASS</code> / <code>REVIEW</code> / <code>FAIL</code> / <code>NOT_ASSESSED</code>.
+            Reference-free heuristics do not establish source fidelity; missing reference annotations report <code>not_assessed</code>.
+          </div>
+          <div class="gf-kpi-grid gf-eval-summary" id="evaluation-summary-bar" aria-label="Evaluation summary"></div>
+          <div class="gf-table-wrap" id="evaluation-table-wrap">
+            <table class="gf-table gf-table--responsive" id="evaluation-table">
+              <caption>Document Fidelity &amp; RAG-readiness diagnostics per document</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Document</th>
+                  <th scope="col">Mode</th>
+                  <th scope="col">Availability</th>
+                  <th scope="col">Key Metrics</th>
+                  <th scope="col">Reasons &amp; Limitations</th>
+                </tr>
+              </thead>
+              <tbody id="evaluation-tbody"></tbody>
+            </table>
+          </div>
+          <div class="gf-empty-state" id="evaluation-empty-state" hidden></div>
         </div>
       </section>
     </main>

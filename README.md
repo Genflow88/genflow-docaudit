@@ -16,6 +16,7 @@ Genflow DocAudit transforms local document ingestion batches into:
 2. **`report.html`** — Self-contained, offline, printable, WCAG 2.2 AA-aligned static HTML audit report with zero external CDN or script dependencies.
 3. **`review-queue.csv`** — Deterministic, formula-injection-protected UTF-8 CSV triage queue listing `FAIL`, `REVIEW`, and `NOT_ASSESSED` documents (`PASS` excluded).
 4. **Local Web Dashboard** (`genflow-docaudit dashboard`) — Interactive, strictly loopback-only (`127.0.0.1`) read-only review UI served by Python stdlib HTTP + vanilla ES modules without rerunning conversion or modifying policy results.
+5. **`evaluation.json`** *(Stage 7 MVP, optional `--eval`)* — Versioned (`schema_version: "1.0.0"`), strict RFC 8259 JSON Document Fidelity & RAG-readiness artifact linked to `audit.json` via `audit_run_id` and `source_sha256`, strictly separating measured ground-truth fidelity (`reference_measured`) from structural heuristics (`heuristic_diagnostic`) and `not_assessed` states.
 
 ---
 
@@ -67,6 +68,16 @@ genflow-docaudit audit ./corpus \
 
 # CI machine-readable JSON on stdout (progress/logs stay on stderr)
 genflow-docaudit audit ./corpus --pdf-pipeline native --stdout-json --quiet > audit.json
+
+# Run Document Fidelity & RAG-readiness evaluation (writes sibling evaluation.json)
+genflow-docaudit audit ./corpus --pdf-pipeline native --eval --output-dir ./audit-output --overwrite
+
+# Run reference-based evaluation against a local SHA-256-bound manifest
+genflow-docaudit audit ./corpus \
+  --pdf-pipeline native \
+  --ground-truth-manifest ./ground-truth.manifest.json \
+  --output-dir ./audit-output \
+  --overwrite
 ```
 
 ### `report` — Re-render HTML / CSV Without Reconverting

@@ -253,6 +253,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="Trigger quality-gate exit code 1 on REVIEW as well as FAIL.",
     )
     audit_parser.add_argument(
+        "--eval",
+        dest="run_eval",
+        action="store_true",
+        help=(
+            "Run Stage 7 Document Fidelity & RAG-readiness evaluation over converted outputs "
+            "and write evaluation.json alongside audit outputs."
+        ),
+    )
+    audit_parser.add_argument(
+        "--ground-truth-manifest",
+        type=Path,
+        default=None,
+        help=("Path to a local vendor-neutral ground-truth manifest JSON (implies --eval)."),
+    )
+    audit_parser.add_argument(
+        "--eval-out",
+        type=Path,
+        default=None,
+        help=(
+            "Explicit output path for evaluation.json (default: <output-dir>/evaluation.json; "
+            "implies --eval)."
+        ),
+    )
+    audit_parser.add_argument(
         "-q",
         "--quiet",
         action="store_true",
