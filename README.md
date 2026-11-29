@@ -116,6 +116,64 @@ Default directory (`./audit-output`):
 * **`audit.json`**: Strict RFC 8259 JSON `BatchAuditReport` (`schema_version = "1.1.0"`).
 * **`report.html`**: Self-contained offline HTML report (inline CSS using `--gf-*` tokens, native `<details>` diagnostics, responsive mobile/print layout, strict HTML escaping).
 * **`review-queue.csv`**: UTF-8 RFC 4180 CSV (`FAIL`, `REVIEW`, `NOT_ASSESSED` sorted by severity then `safe_relative_path`; `PASS` excluded). Untrusted strings starting with `=`, `+`, `-`, `@`, `\t`, or `\r` (including after leading spaces) are prefixed with `'` to prevent spreadsheet formula injection without altering `audit.json`.
+* **`evaluation.json`** *(optional, written when `--eval`, `--ground-truth-manifest`, or `--eval-out` is passed)*: Separate RFC 8259 JSON `EvaluationReport` (`schema_version = "1.0.0"`) linked to `audit.json` via `audit_run_id` and `source_sha256`.
+
+---
+
+## Document Fidelity Evaluation
+
+Genflow DocAudit includes an optional, deterministic, local-first Document Fidelity and RAG-readiness evaluation engine (`genflow_docaudit.evaluation`) that consumes the single in-memory `DoclingDocument` / `ConversionResult` conversion pass without rerunning Docling or mutating `BatchAuditReport` operational quality states (`PASS`, `REVIEW`, `FAIL`, `NOT_ASSESSED`).
+
+### Two evaluation modes
+
+* **Mode 1 — Reference-Based Evaluation**: Runs when a validated local ground-truth manifest (`manifest_version = "1.0.0"`) supplies reference text, headings, and/or tables matching the audited file's SHA-256 hash. Emits measured metrics (`text_fidelity.nid`, `token_precision`, `token_recall`, `token_f1`; `layout_quality.heading_precision`, `heading_recall`, `heading_parent_chain_accuracy`; `table_integrity.detection_precision`, `detection_recall`, `record_match`, `header_accuracy`).
+* **Mode 2 — Reference-Free Diagnostics**: Runs whenever conversion produces a usable `DoclingDocument`, inspecting text hygiene (`pua_or_replacement_char_ratio`, `duplicate_block_ratio`, `empty_block_count`), heading hierarchy (`heading_count`, `heading_level_skip_count`, `zero_headings_multi_page`, PDF `StructTreeRoot` tagging `pdf_is_tagged`), table grid structure (`table_count`, `header_marked_ratio`, `empty_cell_ratio`, `irregular_grid_count`), and RAG chunking readiness (`chunk_count`, `mean_chunk_chars`, `max_chunk_chars`, `oversized_chunk_ratio`, `headingless_chunk_ratio`, `fragmented_chunk_ratio`).
+
+Heuristic indicators never establish source-document fidelity or accuracy, and missing ground-truth references always report `availability = "not_assessed"` with `value = null` (never `0.0`).
+
+### Usage
+
+```bash
+# 1. Standard operational audit without evaluation (unchanged behavior; does not create evaluation.json)
+genflow-docaudit audit ./docs -o ./audit-output --overwrite
+
+# 2. Mode 2 reference-free structural & RAG-readiness evaluation
+genflow-docaudit audit ./docs --pdf-pipeline native --eval -o ./audit-output --overwrite
+
+# 3. Mode 1 + Mode 2 evaluation with a local ground-truth manifest (writes sibling evaluation.json)
+genflow-docaudit audit ./docs \
+  --pdf-pipeline native \
+  --ground-truth-manifest ./tests/fixtures/genflow_synthetic/ground-truth.manifest.json \
+  -o ./audit-output \
+  --overwrite
+
+# Or write evaluation output to a custom location (implies --eval)
+genflow-docaudit audit ./docs --pdf-pipeline native --eval-out ./custom/evaluation.json
+
+# 4. Inspect audit.json alongside sibling evaluation.json in the local loopback dashboard
+genflow-docaudit dashboard ./audit-output/audit.json
+```
+
+See [docs/evaluation/stage7-mvp-guide.md](docs/evaluation/stage7-mvp-guide.md) for the vendor-neutral `ground-truth.manifest.json` specification.
+
+### Evaluation output
+
+When evaluation is enabled, Genflow DocAudit writes a standalone `evaluation.json` (`schema_version = "1.0.0"`) linked to `audit.json` by `audit_run_id` and per-document `source_sha256` without altering `BatchAuditReport`. Each recorded metric carries `metric_name`, `value`, `evaluation_method`, `evidence_source`, explicit `availability` (`assessed`, `not_assessed`, or `unavailable`), `limitations`, and `reason_codes`. In the local dashboard, sibling `evaluation.json` is automatically discovered via `/api/artifacts`, exposed read-only at `/api/evaluation`, and rendered in the **Fidelity & RAG** tab and Detail Inspector.
+
+### Limitations
+
+* **Reference-free heuristics are indicators only**: Structural signals cannot verify silent text omissions or OCR/semantic accuracy when no ground truth is provided.
+* **Chunker fallback under lightweight `docling-slim`**: When `docling.chunking.HierarchicalChunker` cannot load optional dependencies (such as `tree_sitter`), Genflow DocAudit automatically falls back to `genflow_docling_tree_fallback` over `DoclingDocument.iterate_items()` and records `CHUNKER_FALLBACK_USED`.
+* **Pipeline & format scope**: `layout_quality.pdf_is_tagged` applies only to PDF inputs; non-PDF documents and failed conversions report `unavailable`. Optional corpus/TEDS benchmarks are not bundled in the default lightweight installation.
+
+### Privacy and security
+
+* Ground-truth manifests are local-only files validated against manifest-root directory traversal, symlink escapes, remote URIs (`http://`, `https://`, `s3://`, etc.), and SHA-256 mismatches before evaluation.
+* Raw ground-truth reference text and extracted document body text are kept strictly in memory during evaluation and are **never** written into `audit.json`, `evaluation.json`, `report.html`, `review-queue.csv`, or dashboard API responses.
+
+### Attribution
+
+**Genflow DocAudit — powered by Docling** is an independent product by **Genflow Consulting** that wraps upstream Docling (`MIT License`) without copying external benchmark corpora or evaluation repositories. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 
 ---
 

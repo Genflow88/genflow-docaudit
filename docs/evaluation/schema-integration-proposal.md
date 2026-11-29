@@ -1,7 +1,7 @@
 # Schema Strategy & Report/Dashboard Integration Proposal
 
 **Product:** Genflow DocAudit — powered by Docling  
-**Baseline Contract:** `BatchAuditReport` (`AUDIT_SCHEMA_VERSION = "1.1.0"`, backward-compatible with `"1.0.0"`) in [src/genflow_docaudit/models.py](file:///Users/abhishekchoudhary/projects/genflow-docaudit/src/genflow_docaudit/models.py).
+**Baseline Contract:** `BatchAuditReport` (`AUDIT_SCHEMA_VERSION = "1.1.0"`, backward-compatible with `"1.0.0"`) in [src/genflow_docaudit/models.py](../../src/genflow_docaudit/models.py).
 
 ---
 
