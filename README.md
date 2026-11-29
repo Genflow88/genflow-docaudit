@@ -216,6 +216,20 @@ Reports are always written before returning exit code `1`.
 
 ---
 
+## Development & Quality Checks
+
+Install development dependencies with `pip install -e ".[dev]"` and run the required verification suite before committing changes:
+
+```bash
+ruff check src tests
+mypy src
+pytest
+```
+
+* **Formatting policy:** Ruff lint checks (`ruff check src tests`), Mypy type checks (`mypy src`), and the full test suite (`pytest`) are required. Repository-wide `ruff format --check src tests` is intentionally not enforced as a blocking gate yet while seven pre-existing Stage 2–4 files retain legacy formatting; keep formatting edits scoped to touched files.
+
+---
+
 ## Licensing and Attribution
 
 * Genflow DocAudit is licensed under the **MIT License** ([LICENSE](LICENSE)).

@@ -30,3 +30,8 @@ htmlcov/
 *.audit.json
 *.audit.csv
 scratch/
+
+# Local workspace outputs and sample documents
+/audit-output/
+/sample-docs/
+/test-audit/
